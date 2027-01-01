@@ -1,5 +1,9 @@
 import type { GameConfig, OwnerId } from "@/types";
 
+export const COINS_PER_KILL = 10;
+export const COINS_PER_WIN = 50;
+export const RESPAWN_DELAY_SEC = 10;
+
 export const DEFAULT_GAME_CONFIG: GameConfig = {
   arenaRadius: 22,
   spawnRadius: 3.2,

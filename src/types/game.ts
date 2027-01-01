@@ -39,6 +39,8 @@ export interface PlayerState {
   trail: Vec2[];
   /** Number of territory mask cells owned by this player. */
   ownedCount: number;
+  /** Number of opponents eliminated by cutting their trail. */
+  kills: number;
   /** Legacy compatibility fields kept for existing exports. */
   direction: Direction;
   nextDirection: Direction;
@@ -50,6 +52,7 @@ export interface LeaderboardEntry {
   color: string;
   ownedCount: number;
   percentage: number;
+  kills: number;
   rank: number;
   isLocalPlayer: boolean;
   isAlive: boolean;
@@ -85,6 +88,8 @@ export interface GameSnapshot {
   status: GameStatus;
   timeRemainingSec: number;
   playerPercentage: number;
+  playerKills: number;
   playerRank: number;
+  respawnInSec: number;
   leaderboard: LeaderboardEntry[];
 }

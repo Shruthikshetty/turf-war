@@ -14,6 +14,7 @@ export function GameScreen() {
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
+  const lastMatchCoins = useGameStore((s) => s.lastMatchCoins);
   const snapshot = useGameStore((s) => s.snapshot);
   const setSnapshot = useGameStore((s) => s.setSnapshot);
 
@@ -146,6 +147,7 @@ export function GameScreen() {
           isOutside: p.isOutside,
           isAlive: p.isAlive,
           ownedCount: p.ownedCount,
+          kills: p.kills,
           trail: p.isOutside ? packTrail(p.trail, 70) : undefined,
         })),
         engine.status === "gameover"
@@ -218,7 +220,13 @@ export function GameScreen() {
         visible={snapshot.status === "gameover"}
         finalPercentage={snapshot.playerPercentage}
         bestPercentage={bestPercentage}
+        kills={snapshot.playerKills}
+        coinsEarned={lastMatchCoins}
         rank={snapshot.playerRank}
+        didWin={
+          snapshot.playerRank === 1 &&
+          (snapshot.leaderboard.find((e) => e.isLocalPlayer)?.isAlive ?? false)
+        }
         onPlayAgain={handlePlayAgain}
         onLobby={handleBackToLobby}
       />

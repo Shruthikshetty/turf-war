@@ -27,6 +27,7 @@ export function LobbyScreen() {
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
+  const coins = useGameStore((s) => s.coins);
   const soundEnabled = useGameStore((s) => s.soundEnabled);
   const setPlayerName = useGameStore((s) => s.setPlayerName);
   const setPlayerColor = useGameStore((s) => s.setPlayerColor);
@@ -270,7 +271,7 @@ export function LobbyScreen() {
 
                 <View style={styles.coinChip}>
                   <Text style={styles.coinEmoji}>🪙</Text>
-                  <Text style={styles.coinText}>0</Text>
+                  <Text style={styles.coinText}>{coins}</Text>
                 </View>
               </View>
             </View>
