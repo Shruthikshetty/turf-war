@@ -1,10 +1,15 @@
 import { useEffect, useState, type MutableRefObject } from "react";
 import { View } from "react-native";
-import type { GameEngine } from "@/core";
-import { styles, MINIMAP_SIZE } from "./Minimap.style";
+import { ArenaShapePreview } from "@/components/ArenaShapePreview/ArenaShapePreview";
+import { colors } from "@/constants";
+import { isInsideArena, type GameEngine } from "@/core";
+import type { ArenaShape } from "@/types";
+import { MINIMAP_SIZE, styles } from "./Minimap.style";
 
-const GRID_RES = 14;
-const CELL_SIZE = MINIMAP_SIZE / GRID_RES;
+const GRID_RES = 16;
+const INNER_SIZE = MINIMAP_SIZE - 4;
+const CELL_SIZE = INNER_SIZE / GRID_RES;
+const SHAPE_SCALE = 1.18;
 const UPDATE_INTERVAL_MS = 120;
 
 interface MinimapDot {
@@ -25,6 +30,8 @@ interface MinimapCell {
 }
 
 interface MinimapState {
+  shape: ArenaShape;
+  seed: number;
   cells: MinimapCell[];
   dots: MinimapDot[];
 }
@@ -32,14 +39,26 @@ interface MinimapState {
 interface MinimapProps {
   engineRef: MutableRefObject<GameEngine>;
   visible?: boolean;
+  floorColor?: string;
+  borderColor?: string;
 }
 
 /**
- * Lightweight circular radar minimap sampled from the headless GameEngine
+ * Lightweight shaped minimap sampled from the headless GameEngine
  * at ~8 Hz so it never impacts 60 FPS gameplay rendering.
  */
-export function Minimap({ engineRef, visible = true }: MinimapProps) {
-  const [state, setState] = useState<MinimapState>({ cells: [], dots: [] });
+export function Minimap({
+  engineRef,
+  visible = true,
+  floorColor = colors.surface.panel,
+  borderColor = colors.secondary,
+}: MinimapProps) {
+  const [state, setState] = useState<MinimapState>({
+    shape: "circle",
+    seed: 1,
+    cells: [],
+    dots: [],
+  });
 
   useEffect(() => {
     if (!visible) {
@@ -54,6 +73,8 @@ export function Minimap({ engineRef, visible = true }: MinimapProps) {
 
       const { mask, players, localPlayerId } = engine;
       const arenaRadius = Math.max(1, engine.config.arenaRadius);
+      const arenaShape = engine.config.arenaShape ?? "circle";
+      const arenaSeed = engine.config.arenaSeed ?? 1;
       const localPlayer = players.find((p) => p.id === localPlayerId);
       const localTeamId = localPlayer?.teamId;
 
@@ -62,25 +83,28 @@ export function Minimap({ engineRef, visible = true }: MinimapProps) {
         colorById.set(players[i].id, players[i].color);
       }
 
-      // Downsample territory mask into a compact circular grid
+      // Downsample territory mask strictly inside the true arena shape
       const cells: MinimapCell[] = [];
       const maskSize = mask.size;
-      const half = GRID_RES / 2;
 
       for (let gy = 0; gy < GRID_RES; gy += 1) {
-        const ny = (gy + 0.5 - half) / half;
+        const ny = (((gy + 0.5) / GRID_RES) * 2 - 1) * SHAPE_SCALE;
+        const wy = ny * arenaRadius;
         for (let gx = 0; gx < GRID_RES; gx += 1) {
-          const nx = (gx + 0.5 - half) / half;
-          if (nx * nx + ny * ny > 0.96) {
+          const nx = (((gx + 0.5) / GRID_RES) * 2 - 1) * SHAPE_SCALE;
+          const wx = nx * arenaRadius;
+
+          if (!isInsideArena(wx, wy, arenaRadius, arenaShape, arenaSeed)) {
             continue;
           }
+
           const mx = Math.min(
             maskSize - 1,
-            Math.max(0, Math.floor(((gx + 0.5) / GRID_RES) * maskSize)),
+            Math.max(0, Math.floor((wx / (arenaRadius * 2) + 0.5) * maskSize)),
           );
           const my = Math.min(
             maskSize - 1,
-            Math.max(0, Math.floor(((gy + 0.5) / GRID_RES) * maskSize)),
+            Math.max(0, Math.floor((wy / (arenaRadius * 2) + 0.5) * maskSize)),
           );
           const ownerId = mask.owners[my * maskSize + mx];
           if (ownerId === 0) {
@@ -99,23 +123,21 @@ export function Minimap({ engineRef, visible = true }: MinimapProps) {
         }
       }
 
-      // Live player & bot dots
-      const radiusPx = MINIMAP_SIZE / 2;
+      // Live player & bot dots scaled to match ArenaShapePreview exactly
+      const halfPx = INNER_SIZE / 2;
       const dots: MinimapDot[] = [];
       for (let i = 0; i < players.length; i += 1) {
         const p = players[i];
         if (!p.isAlive) {
           continue;
         }
-        const nx = p.position.x / arenaRadius;
-        const ny = p.position.y / arenaRadius;
-        const clampedLen = Math.hypot(nx, ny);
-        const scale = clampedLen > 0.9 ? 0.9 / clampedLen : 1;
+        const nx = p.position.x / (arenaRadius * SHAPE_SCALE);
+        const ny = p.position.y / (arenaRadius * SHAPE_SCALE);
 
         dots.push({
           id: p.id,
-          x: radiusPx + nx * scale * radiusPx,
-          y: radiusPx + ny * scale * radiusPx,
+          x: halfPx + nx * halfPx,
+          y: halfPx + ny * halfPx,
           color: p.color,
           isLocal: p.id === localPlayerId,
           isAlly:
@@ -126,7 +148,7 @@ export function Minimap({ engineRef, visible = true }: MinimapProps) {
         });
       }
 
-      setState({ cells, dots });
+      setState({ shape: arenaShape, seed: arenaSeed, cells, dots });
     };
 
     sampleEngine();
@@ -141,6 +163,15 @@ export function Minimap({ engineRef, visible = true }: MinimapProps) {
   return (
     <View pointerEvents="none" style={styles.wrapper}>
       <View style={styles.disc}>
+        {/* True arena shape silhouette matching the 3D map */}
+        <ArenaShapePreview
+          shape={state.shape}
+          seed={state.seed}
+          fillColor={floorColor}
+          borderColor={borderColor}
+          size={INNER_SIZE}
+        />
+
         {state.cells.map((cell) => (
           <View
             key={cell.key}
@@ -156,10 +187,6 @@ export function Minimap({ engineRef, visible = true }: MinimapProps) {
             ]}
           />
         ))}
-
-        {/* Subtle radar crosshairs */}
-        <View style={styles.crosshairH} />
-        <View style={styles.crosshairV} />
 
         {state.dots.map((dot) => {
           const size = dot.isLocal ? 9 : 7;

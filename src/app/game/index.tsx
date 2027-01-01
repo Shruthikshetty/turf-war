@@ -233,6 +233,16 @@ export default function GameScreen() {
       <Minimap
         engineRef={engineRef as React.MutableRefObject<GameEngine>}
         visible={snapshot.status === "playing"}
+        floorColor={
+          getMapById(
+            isMultiplayer ? multiplayerSession.currentMapId : selectedMapId,
+          ).floorCenter
+        }
+        borderColor={
+          getMapById(
+            isMultiplayer ? multiplayerSession.currentMapId : selectedMapId,
+          ).accentColor
+        }
       />
 
       <GameOverModal
