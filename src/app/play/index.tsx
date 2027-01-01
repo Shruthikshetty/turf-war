@@ -1,0 +1,242 @@
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { router, type Href } from "expo-router";
+import { ArenaShapePreview } from "@/components/ArenaShapePreview/ArenaShapePreview";
+import { TactileButton } from "@/components/TactileButton/TactileButton";
+import {
+  ARENA_MAPS,
+  getMapById,
+  getModifierById,
+  MATCH_MODIFIERS,
+} from "@/constants";
+import { DEFAULT_GAME_CONFIG } from "@/core";
+import { useSafeBack } from "@/hooks";
+import { getLevelFromXp, useGameStore } from "@/store";
+import { styles } from "@/styles/play.style";
+
+export default function PlaySetupScreen() {
+  const selectedMapId = useGameStore((s) => s.selectedMapId);
+  const selectedModifierId = useGameStore((s) => s.selectedModifierId);
+  const matchSize = useGameStore((s) => s.matchSize);
+  const xp = useGameStore((s) => s.xp);
+  const playerColor = useGameStore((s) => s.playerColor);
+  const setSelectedMapId = useGameStore((s) => s.setSelectedMapId);
+  const setSelectedModifierId = useGameStore((s) => s.setSelectedModifierId);
+  const setMatchSize = useGameStore((s) => s.setMatchSize);
+
+  const playerLevel = getLevelFromXp(xp);
+  const selectedMap = getMapById(selectedMapId);
+  const selectedModifier = getModifierById(selectedModifierId);
+  const matchMins = Math.max(
+    1,
+    Math.round(DEFAULT_GAME_CONFIG.matchDurationSec / 60),
+  );
+
+  const handleBack = useSafeBack();
+
+  const handleStartMatch = () => {
+    router.push("/game" as Href);
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.bgOrb} />
+      <View style={styles.container}>
+        {/* Header */}
+        <View style={styles.header}>
+          <Pressable
+            onPress={handleBack}
+            style={styles.backButton}
+            accessibilityLabel="Back to Lobby"
+          >
+            <Text style={styles.backIcon}>←</Text>
+          </Pressable>
+          <Text style={styles.headerTitle}>MATCH SETUP</Text>
+          <View style={styles.levelPill}>
+            <Text style={styles.levelText}>Lv.{playerLevel}</Text>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Mode Selection: 1v1 vs 2v2 */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>MODE</Text>
+            <View style={styles.modeRow}>
+              <Pressable
+                onPress={() => setMatchSize(2)}
+                accessibilityLabel="Select 1v1 Duel"
+                style={({ pressed }) => [
+                  styles.modeCard,
+                  matchSize === 2 && styles.modeCardActive,
+                  pressed && styles.cardPressed,
+                ]}
+              >
+                <Text style={styles.modeEmoji}>⚔️</Text>
+                <Text style={styles.modeTitle}>1v1 Duel</Text>
+                <Text style={styles.modeSub}>2 Players • {matchMins}:00</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => setMatchSize(4)}
+                accessibilityLabel="Select 2v2 Team Battle"
+                style={({ pressed }) => [
+                  styles.modeCard,
+                  matchSize === 4 && styles.modeCardActive,
+                  pressed && styles.cardPressed,
+                ]}
+              >
+                <Text style={styles.modeEmoji}>🛡️</Text>
+                <Text style={styles.modeTitle}>2v2 Teams</Text>
+                <Text style={styles.modeSub}>You + Ally vs 2 Bots</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Match Modifier Selection */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>MODIFIER</Text>
+              <Text style={styles.sectionHint}>Mix up the rules</Text>
+            </View>
+            <View style={styles.modifierGrid}>
+              {MATCH_MODIFIERS.map((mod) => {
+                const isSelected = mod.id === selectedModifierId;
+                return (
+                  <Pressable
+                    key={mod.id}
+                    onPress={() => setSelectedModifierId(mod.id)}
+                    accessibilityLabel={`Select ${mod.name} modifier`}
+                    style={({ pressed }) => [
+                      styles.modifierCard,
+                      isSelected && {
+                        borderColor: mod.accentColor,
+                        backgroundColor: "rgba(56, 189, 248, 0.12)",
+                      },
+                      pressed && styles.cardPressed,
+                    ]}
+                  >
+                    <View style={styles.modifierTopRow}>
+                      <Text style={styles.modifierEmoji}>{mod.emoji}</Text>
+                      <Text
+                        style={[
+                          styles.modifierBadge,
+                          isSelected && { color: mod.accentColor },
+                        ]}
+                      >
+                        {mod.shortLabel}
+                      </Text>
+                    </View>
+                    <Text style={styles.modifierTitle}>{mod.name}</Text>
+                    <Text style={styles.modifierDesc} numberOfLines={1}>
+                      {mod.description}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Arena Selection: 5 maps with distinct sizes & themes */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>ARENA</Text>
+              <Text style={styles.sectionHint}>Unlock by Level</Text>
+            </View>
+
+            <View style={styles.mapList}>
+              {ARENA_MAPS.map((map) => {
+                const isUnlocked = playerLevel >= map.unlockLevel;
+                const isSelected = isUnlocked && map.id === selectedMapId;
+
+                return (
+                  <Pressable
+                    key={map.id}
+                    disabled={!isUnlocked}
+                    onPress={() => setSelectedMapId(map.id)}
+                    accessibilityLabel={
+                      isUnlocked
+                        ? `Select ${map.name} arena`
+                        : `${map.name} locked until level ${map.unlockLevel}`
+                    }
+                    style={({ pressed }) => [
+                      styles.mapCard,
+                      !isUnlocked && styles.mapCardLocked,
+                      isSelected && [
+                        styles.mapCardSelected,
+                        { borderColor: map.accentColor },
+                      ],
+                      isUnlocked && pressed && styles.cardPressed,
+                    ]}
+                  >
+                    <View style={styles.previewBox}>
+                      <ArenaShapePreview
+                        shape={map.shape}
+                        fillColor={map.floorCenter}
+                        borderColor={map.accentColor}
+                        size={48}
+                      />
+                    </View>
+
+                    <View style={styles.mapInfo}>
+                      <View style={styles.mapTitleRow}>
+                        <Text style={styles.mapName}>{map.name}</Text>
+                        <View
+                          style={[
+                            styles.sizeChip,
+                            {
+                              borderColor: isSelected
+                                ? map.accentColor
+                                : undefined,
+                            },
+                          ]}
+                        >
+                          <Text style={styles.sizeChipText}>
+                            {map.shapeLabel}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.mapMeta}>{map.spaceLabel}</Text>
+                    </View>
+
+                    {!isUnlocked ? (
+                      <View style={styles.lockPill}>
+                        <Text style={styles.lockPillText}>
+                          🔒 Lv.{map.unlockLevel}
+                        </Text>
+                      </View>
+                    ) : isSelected ? (
+                      <View
+                        style={[
+                          styles.selectedDot,
+                          { backgroundColor: playerColor },
+                        ]}
+                      >
+                        <Text style={styles.checkText}>✓</Text>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </ScrollView>
+
+        {/* Start Match CTA */}
+        <View style={styles.footer}>
+          <TactileButton
+            label="▶ START MATCH"
+            badgeLabel={`${selectedMap.name} • ${matchSize === 4 ? "2v2" : "1v1"}${selectedModifier.id !== "standard" ? ` • ${selectedModifier.shortLabel}` : ""}`}
+            showHighlight
+            size="lg"
+            onPress={handleStartMatch}
+            style={styles.startButton}
+          />
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}

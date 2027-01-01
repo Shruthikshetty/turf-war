@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
+import { MapSelector } from "@/components";
 import { useSafeBack } from "@/hooks";
 import {
   DEFAULT_UDP_PORT,
@@ -18,8 +19,8 @@ import {
   type DiscoveredRoom,
   type NetworkPlayerInfo,
 } from "@/multiplayer";
-import { useGameStore } from "@/store";
-import { styles } from "./index.style";
+import { getLevelFromXp, useGameStore } from "@/store";
+import { styles } from "@/styles/multiplayer.style";
 
 type TabMode = "host" | "join";
 
@@ -27,6 +28,9 @@ export default function MultiplayerScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
+  const selectedMapId = useGameStore((s) => s.selectedMapId);
+  const setSelectedMapId = useGameStore((s) => s.setSelectedMapId);
+  const xp = useGameStore((s) => s.xp);
 
   const [tab, setTab] = useState<TabMode>("host");
   const [udpReady] = useState<boolean>(() => isUdpAvailable());
@@ -103,8 +107,8 @@ export default function MultiplayerScreen() {
     if (multiplayerSession.players.length < 2) {
       return;
     }
-    multiplayerSession.startMatch();
-  }, []);
+    multiplayerSession.startMatch({ mapId: selectedMapId });
+  }, [selectedMapId]);
 
   const handleScanRooms = useCallback(async () => {
     setErrorMsg(null);
@@ -297,6 +301,14 @@ export default function MultiplayerScreen() {
                     </View>
                   ))
                 )}
+
+                {isHosting ? (
+                  <MapSelector
+                    selectedMapId={selectedMapId}
+                    playerLevel={getLevelFromXp(xp)}
+                    onSelectMap={setSelectedMapId}
+                  />
+                ) : null}
 
                 {isHosting ? (
                   <>

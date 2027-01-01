@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   Pressable,
   Text,
@@ -7,6 +6,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { hapticTap } from "@/utils";
 import { styles } from "./TactileButton.style";
 
 interface TactileButtonProps {
@@ -15,6 +15,7 @@ interface TactileButtonProps {
   badgeLabel?: string;
   showHighlight?: boolean;
   size?: "md" | "lg";
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   topStyle?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
@@ -24,6 +25,7 @@ interface TactileButtonProps {
 /**
  * 3D tactile primary button with a raised top face, darker base lip,
  * and optional glossy highlight + top-right corner badge.
+ * Uses instant opacity feedback on press to avoid layout/navigation lag.
  */
 export function TactileButton({
   label,
@@ -31,24 +33,29 @@ export function TactileButton({
   badgeLabel,
   showHighlight = false,
   size = "md",
+  disabled = false,
   style,
   topStyle,
   textStyle,
   accessibilityLabel,
 }: TactileButtonProps) {
-  const [isPressed, setIsPressed] = useState(false);
   const isLarge = size === "lg";
 
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => setIsPressed(true)}
-      onPressOut={() => setIsPressed(false)}
+      disabled={disabled}
+      onPressIn={() => {
+        if (!disabled) {
+          hapticTap();
+        }
+      }}
       accessibilityLabel={accessibilityLabel ?? label}
-      style={[
+      style={({ pressed }) => [
         styles.base,
         isLarge ? styles.baseLarge : styles.baseMedium,
-        isPressed && (isLarge ? styles.baseLargePressed : styles.baseMediumPressed),
+        disabled && styles.baseDisabled,
+        !disabled && pressed && { opacity: 0.84 },
         style,
       ]}
     >
@@ -56,7 +63,7 @@ export function TactileButton({
         style={[
           styles.top,
           isLarge ? styles.topLarge : styles.topMedium,
-          isPressed && styles.topPressed,
+          disabled && styles.topDisabled,
           topStyle,
         ]}
       >

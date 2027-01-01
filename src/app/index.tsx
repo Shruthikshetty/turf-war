@@ -1,25 +1,27 @@
+import { GameModeSection } from "@/components/GameModeSection/GameModeSection";
+import { HeroStage } from "@/components/HeroStage/HeroStage";
+import { LobbyBackground } from "@/components/LobbyBackground/LobbyBackground";
+import { LobbyTopBar } from "@/components/LobbyTopBar/LobbyTopBar";
+import { TactileButton } from "@/components/TactileButton/TactileButton";
+import { CHARACTERS, getCharacterById, getMapById } from "@/constants";
+import { DEFAULT_GAME_CONFIG } from "@/core";
+import { getLevelFromXp, useGameStore } from "@/store";
+import { styles } from "@/styles/lobby.style";
+import { router, type Href } from "expo-router";
 import { useMemo, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, type Href } from "expo-router";
-import {
-  GameModeSection,
-  HeroStage,
-  LobbyBackground,
-  LobbyTopBar,
-  TactileButton,
-} from "@/components";
-import { CHARACTERS, getCharacterById } from "@/constants";
-import { DEFAULT_GAME_CONFIG } from "@/core";
-import { useGameStore } from "@/store";
-import { styles } from "./index.style";
 
 export default function LobbyScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
+  const unlockedCharacterIds = useGameStore((s) => s.unlockedCharacterIds);
+  const selectedMapId = useGameStore((s) => s.selectedMapId);
+  const matchSize = useGameStore((s) => s.matchSize);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const coins = useGameStore((s) => s.coins);
+  const xp = useGameStore((s) => s.xp);
   const soundEnabled = useGameStore((s) => s.soundEnabled);
   const setPlayerName = useGameStore((s) => s.setPlayerName);
   const setPlayerColor = useGameStore((s) => s.setPlayerColor);
@@ -29,10 +31,17 @@ export default function LobbyScreen() {
   const [isEditingName, setIsEditingName] = useState(false);
   const [showSettingsTip, setShowSettingsTip] = useState(false);
 
+  const unlockedCharacters = useMemo(
+    () =>
+      CHARACTERS.filter(
+        (c) => c.price === 0 || unlockedCharacterIds.includes(c.id),
+      ),
+    [unlockedCharacterIds],
+  );
   const selectedCharacter = getCharacterById(selectedCharacterId);
   const selectedIndex = useMemo(
-    () => CHARACTERS.findIndex((c) => c.id === selectedCharacter.id),
-    [selectedCharacter.id],
+    () => unlockedCharacters.findIndex((c) => c.id === selectedCharacter.id),
+    [selectedCharacter.id, unlockedCharacters],
   );
 
   const handleOpenCharacters = () => {
@@ -44,10 +53,15 @@ export default function LobbyScreen() {
   };
 
   const handleCycleCharacter = (direction: -1 | 1) => {
+    if (unlockedCharacters.length <= 1) {
+      handleOpenCharacters();
+      return;
+    }
     const safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
     const nextIndex =
-      (safeIndex + direction + CHARACTERS.length) % CHARACTERS.length;
-    setSelectedCharacterId(CHARACTERS[nextIndex].id);
+      (safeIndex + direction + unlockedCharacters.length) %
+      unlockedCharacters.length;
+    setSelectedCharacterId(unlockedCharacters[nextIndex].id);
   };
 
   const handleSaveName = () => {
@@ -57,15 +71,20 @@ export default function LobbyScreen() {
     setIsEditingName(false);
   };
 
+  const selectedMap = getMapById(selectedMapId);
+
+  const handleOpenPlaySetup = () => {
+    router.push("/play" as Href);
+  };
+
   const handlePlayNow = () => {
     if (!playerName.trim()) {
       setPlayerName("Player 1");
     }
-    router.push("/game" as Href);
+    router.push("/play" as Href);
   };
 
-  const botCount = DEFAULT_GAME_CONFIG.botCount;
-  const botBadgeLabel = `⚡ vs ${botCount} ${botCount === 1 ? "Bot" : "Bots"}`;
+  const botBadgeLabel = matchSize === 4 ? "⚡ 2v2 Teams" : "⚡ 1v1 vs Bot";
   const matchMins = Math.max(
     1,
     Math.round(DEFAULT_GAME_CONFIG.matchDurationSec / 60),
@@ -97,6 +116,7 @@ export default function LobbyScreen() {
             onChangePlayerName={setPlayerName}
             playerColor={playerColor}
             selectedCharacter={selectedCharacter}
+            level={getLevelFromXp(xp)}
             bestPercentage={bestPercentage}
             coins={coins}
           />
@@ -112,8 +132,10 @@ export default function LobbyScreen() {
 
           <GameModeSection
             playerColor={playerColor}
-            botCount={botCount}
+            selectedMapName={selectedMap.name}
+            matchSize={matchSize}
             matchMins={matchMins}
+            onOpenPlaySetup={handleOpenPlaySetup}
             onOpenMultiplayer={handleOpenMultiplayer}
           />
 

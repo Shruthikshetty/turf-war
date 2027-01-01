@@ -64,19 +64,32 @@ export const styles = StyleSheet.create({
     fontWeight: "900",
     color: colors.white,
   },
-  modeSelectedPill: {
+  sizeToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: wp(1.2),
+    backgroundColor: colors.surface.panel,
+    borderRadius: wp(4),
+    padding: 2,
+    borderWidth: 1,
+    borderColor: colors.border.muted,
+  },
+  sizePill: {
     paddingHorizontal: wp(2.2),
     paddingVertical: hp(0.25),
-    borderRadius: wp(4),
-    backgroundColor: colors.glow.cyan,
-    borderWidth: 1,
-    borderColor: colors.secondary,
+    borderRadius: wp(3.5),
   },
-  modeSelectedText: {
+  sizePillActive: {
+    backgroundColor: colors.secondary,
+  },
+  sizePillText: {
     fontSize: rf(9.5),
     fontWeight: "900",
-    color: colors.secondary,
-    letterSpacing: 0.7,
+    color: colors.text.muted,
+    letterSpacing: 0.4,
+  },
+  sizePillTextActive: {
+    color: colors.ink,
   },
   modeCardMeta: {
     fontSize: rf(11.5),

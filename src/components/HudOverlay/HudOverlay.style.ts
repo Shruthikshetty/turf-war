@@ -43,6 +43,41 @@ export const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border.main,
   },
+  timerUrgentPill: {
+    backgroundColor: "rgba(244, 63, 94, 0.25)",
+    borderColor: "#F43F5E",
+  },
+  timerUrgentText: {
+    color: "#FDA4AF",
+  },
+  powerUpRow: {
+    position: "absolute",
+    top: hp(6.4),
+    right: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: wp(2),
+  },
+  powerUpBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: wp(1.2),
+    paddingVertical: hp(0.45),
+    paddingHorizontal: wp(2.2),
+    borderRadius: wp(6),
+    backgroundColor: colors.surface.main,
+    borderWidth: 1.5,
+  },
+  powerUpIcon: {
+    width: wp(6),
+    height: wp(6),
+    resizeMode: "contain",
+  },
+  powerUpTimer: {
+    fontSize: rf(12),
+    fontWeight: "900",
+    color: colors.text.primary,
+  },
   colorDot: {
     width: wp(3.4),
     height: wp(3.4),

@@ -24,6 +24,10 @@ export interface PlayerModelHandle {
     instant?: boolean
   ) => void;
   setColor: (hex: string) => void;
+  setAura: (hex: string | null) => void;
+  setSpeedBoost: (level: 0 | 1 | 2) => void;
+  setFrozen: (frozen: boolean) => void;
+  triggerPop: (strength?: number) => void;
   dispose: () => void;
 }
 
@@ -82,18 +86,73 @@ function createFallbackAvatar(hexColor: string): {
   };
 }
 
+export interface CreatePlayerModelOptions {
+  /** Whether to show the procedural fallback cube while the GLB loads (default: true). */
+  showFallback?: boolean;
+  /** Called once the GLB model has finished loading into the scene (or failed). */
+  onLoaded?: () => void;
+}
+
 /**
- * Loads a GLB model asynchronously and swaps it in over a lightweight
+ * Loads a GLB model asynchronously and optionally swaps it in over a lightweight
  * procedural fallback cube so the character renders immediately.
  */
 export function createPlayerModel(
   initialColor: string,
   modelAsset: number = playerHeroAsset,
-  textureAsset?: number
+  textureAsset?: number,
+  options: CreatePlayerModelOptions = {}
 ): PlayerModelHandle {
+  const { showFallback = true, onLoaded } = options;
   const root = new THREE.Group();
   const fallback = createFallbackAvatar(initialColor);
-  root.add(fallback.group);
+  if (showFallback) {
+    root.add(fallback.group);
+  }
+
+  // Ground aura ring for active power-ups / frozen feedback
+  const auraGeo = new THREE.RingGeometry(0.66, 0.92, 28);
+  auraGeo.rotateX(-Math.PI / 2);
+  const auraMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+  });
+  const auraRing = new THREE.Mesh(auraGeo, auraMat);
+  auraRing.position.y = 0.08;
+  auraRing.visible = false;
+  root.add(auraRing);
+
+  // Subtle ice tint cube when frozen
+  const iceGeo = new THREE.BoxGeometry(1.18, 1.18, 1.18);
+  const iceMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
+  const iceCube = new THREE.Mesh(iceGeo, iceMat);
+  iceCube.position.y = 0.58;
+  iceCube.visible = false;
+  root.add(iceCube);
+
+  // Subtle glowing speed-boost trail streak behind the player (-Z in local space)
+  const streakGeo = new THREE.PlaneGeometry(0.75, 1.5);
+  streakGeo.rotateX(-Math.PI / 2);
+  const streakMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const speedStreak = new THREE.Mesh(streakGeo, streakMat);
+  speedStreak.position.set(0, 0.14, -0.92);
+  speedStreak.visible = false;
+  root.add(speedStreak);
+
+  let boostLevel: 0 | 1 | 2 = 0;
 
   let disposed = false;
   let glbScene: THREE.Object3D | null = null;
@@ -103,6 +162,10 @@ export function createPlayerModel(
   let currentX = 0;
   let currentZ = 0;
   let currentYaw = DIRECTION_YAW.right;
+  let turnLean = 0;
+  let popTime = 0;
+  let popStrength = 0;
+  const POP_DURATION = 0.28;
 
   const isBodyTintMaterial = (mat: THREE.Material): mat is THREE.MeshStandardMaterial => {
     if (!(mat instanceof THREE.MeshStandardMaterial)) {
@@ -325,10 +388,20 @@ export function createPlayerModel(
           }
         }
       });
-      root.remove(fallback.group);
+      if (showFallback) {
+        root.remove(fallback.group);
+      }
       root.add(model);
+      onLoaded?.();
     } catch (error) {
+      if (disposed) {
+        return;
+      }
       console.warn("[playerModel] Failed to load GLB:", error);
+      if (!showFallback) {
+        root.add(fallback.group);
+      }
+      onLoaded?.();
     }
   };
 
@@ -341,24 +414,55 @@ export function createPlayerModel(
     timeSec: number,
     instant = false
   ) => {
+    let yawDelta = 0;
     if (instant) {
       currentX = worldX;
       currentZ = worldZ;
       currentYaw = targetYaw;
+      turnLean = 0;
     } else {
       currentX += (worldX - currentX) * 0.45;
       currentZ += (worldZ - currentZ) * 0.45;
       let diff = targetYaw - currentYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      currentYaw += diff * 0.3;
+      yawDelta = diff * 0.3;
+      currentYaw += yawDelta;
+      const desiredLean = Math.max(-0.28, Math.min(0.28, -yawDelta * 2.2));
+      turnLean += (desiredLean - turnLean) * 0.25;
     }
 
     const bob = Math.abs(Math.sin(timeSec * 10.5)) * 0.11;
     const waddle = Math.sin(timeSec * 10.5) * 0.085;
     root.position.set(currentX, bob, currentZ);
     root.rotation.y = currentYaw;
-    root.rotation.z = waddle;
+    root.rotation.z = waddle + turnLean;
+
+    if (boostLevel > 0) {
+      const pulse = 0.65 + 0.35 * Math.sin(timeSec * 18);
+      speedStreak.visible = true;
+      streakMat.color.setHex(boostLevel === 2 ? 0xfacc15 : 0x38bdf8);
+      streakMat.opacity = (boostLevel === 2 ? 0.55 : 0.36) * pulse;
+      speedStreak.scale.set(
+        boostLevel === 2 ? 1.15 : 0.9,
+        1,
+        boostLevel === 2 ? 1.25 + 0.18 * pulse : 0.95 + 0.12 * pulse,
+      );
+      auraRing.visible = true;
+      auraRing.scale.setScalar(1 + 0.12 * pulse);
+    } else if (speedStreak.visible) {
+      speedStreak.visible = false;
+      auraRing.scale.setScalar(1);
+    }
+
+    if (popTime > 0) {
+      popTime = Math.max(0, popTime - 1 / 60);
+      const t = 1 - popTime / POP_DURATION;
+      const squash = Math.sin(t * Math.PI * 2) * (1 - t) * popStrength;
+      root.scale.set(1 + squash * 0.45, Math.max(0.75, 1 - squash * 0.55), 1 + squash * 0.45);
+    } else if (root.scale.x !== 1 || root.scale.y !== 1 || root.scale.z !== 1) {
+      root.scale.set(1, 1, 1);
+    }
   };
 
   return {
@@ -381,9 +485,38 @@ export function createPlayerModel(
         tintedBodyMaterials[i].color.set(hex);
       }
     },
+    setAura: (hex: string | null) => {
+      if (!hex) {
+        if (boostLevel === 0) {
+          auraRing.visible = false;
+        } else {
+          auraRing.visible = true;
+          auraMat.color.setHex(boostLevel === 2 ? 0xfacc15 : 0x38bdf8);
+        }
+        return;
+      }
+      auraRing.visible = true;
+      auraMat.color.set(hex);
+    },
+    setSpeedBoost: (level: 0 | 1 | 2) => {
+      boostLevel = level;
+    },
+    setFrozen: (frozen: boolean) => {
+      iceCube.visible = frozen;
+    },
+    triggerPop: (strength = 0.28) => {
+      popStrength = Math.max(0.1, Math.min(0.6, strength));
+      popTime = POP_DURATION;
+    },
     dispose: () => {
       disposed = true;
       fallback.dispose();
+      auraGeo.dispose();
+      auraMat.dispose();
+      iceGeo.dispose();
+      iceMat.dispose();
+      streakGeo.dispose();
+      streakMat.dispose();
       loadedTexture?.dispose();
       loadedTexture = null;
       if (glbScene) {

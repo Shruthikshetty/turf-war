@@ -1,17 +1,48 @@
 import type {
+  ActivePowerUp,
+  ArenaShape,
   Direction,
   GameConfig,
+  GameEvent,
   GameSnapshot,
   GameStatus,
   LeaderboardEntry,
   OwnerId,
   PlayerState,
+  PowerUpPickup,
+  PowerUpType,
+  TeamId,
   Vec2,
 } from "@/types";
+import { getArenaBoundaryRadiusAt, getArenaRadiusAtAngle } from "./arenaShape";
 import {
+  computeBotTargetAngle,
+  createBotBrain,
+  pickRandomPersonality,
+  type BotBrain,
+} from "./botAi";
+import {
+  BOT_NAMES,
+  COINS_PER_KILL,
   DEFAULT_GAME_CONFIG,
+  HUGE_CAPTURE_BONUS_COINS,
+  HUGE_CAPTURE_PCT,
+  MASSIVE_CAPTURE_BONUS_COINS,
+  MASSIVE_CAPTURE_PCT,
   PLAYER_PALETTES,
+  POWERUP_DURATIONS,
+  POWERUP_FIRST_SPAWN_SEC,
+  POWERUP_LIFETIME_SEC,
+  POWERUP_MAX_ACTIVE,
+  POWERUP_PICKUP_RADIUS,
+  POWERUP_SPAWN_INTERVAL_SEC,
+  POWERUP_SPEED_MULT,
   RESPAWN_DELAY_SEC,
+  RIM_BOOST_STAGE1_MULT,
+  RIM_BOOST_STAGE1_SEC,
+  RIM_BOOST_STAGE2_MULT,
+  RIM_BOOST_STAGE2_SEC,
+  STREAK_WINDOW_SEC,
 } from "./config";
 import { segmentsIntersect, TerritoryMask } from "./territory";
 
@@ -45,14 +76,6 @@ const DIRECTION_ANGLES: Record<Direction, number> = {
   up: -Math.PI / 2,
 };
 
-interface BotBrain {
-  phase: "expand" | "curve" | "return";
-  timer: number;
-  curveDir: 1 | -1;
-  homeAnchor: Vec2;
-  outAngle: number;
-}
-
 export interface PlayerCustomization {
   name?: string;
   color?: string;
@@ -67,6 +90,20 @@ export interface HumanPlayerSpec {
   isBot?: boolean;
 }
 
+export interface RemotePlayerEffect {
+  type: PowerUpType;
+  remainingSec: number;
+}
+
+export interface RemotePickupSnapshot {
+  id: number;
+  type: PowerUpType;
+  x: number;
+  y: number;
+  ageSec: number;
+  lifetimeSec: number;
+}
+
 export interface RemotePlayerSnapshot {
   id: OwnerId;
   x: number;
@@ -77,10 +114,118 @@ export interface RemotePlayerSnapshot {
   ownedCount: number;
   kills?: number;
   trail?: Vec2[];
+  effects?: RemotePlayerEffect[];
+  frozenSec?: number;
 }
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+/** Deterministic Mulberry32 PRNG so all peers with the same arenaSeed generate identical spawns. */
+function createSeededRandom(seed: number): () => number {
+  let state = (Math.floor(seed) || 1) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Computes whether the local player won the match.
+ * Uses combined team territory when teams exist, and individual rank otherwise.
+ */
+export function didLocalPlayerWin(snapshot: GameSnapshot): boolean {
+  const localEntry = snapshot.leaderboard.find((e) => e.isLocalPlayer);
+  if (!localEntry) {
+    return false;
+  }
+  if (localEntry.teamId === undefined) {
+    return snapshot.playerRank === 1 && localEntry.isAlive;
+  }
+
+  const teamTotals = new Map<TeamId, number>();
+  let localTeamAlive = false;
+  let otherTeamAlive = false;
+  for (let i = 0; i < snapshot.leaderboard.length; i += 1) {
+    const entry = snapshot.leaderboard[i];
+    if (entry.teamId === undefined) {
+      continue;
+    }
+    teamTotals.set(
+      entry.teamId,
+      (teamTotals.get(entry.teamId) ?? 0) + entry.ownedCount,
+    );
+    if (entry.isAlive) {
+      if (entry.teamId === localEntry.teamId) {
+        localTeamAlive = true;
+      } else {
+        otherTeamAlive = true;
+      }
+    }
+  }
+
+  if (!localTeamAlive && otherTeamAlive) {
+    return false;
+  }
+
+  const localTotal = teamTotals.get(localEntry.teamId) ?? 0;
+  for (const [teamId, total] of teamTotals.entries()) {
+    if (teamId !== localEntry.teamId && total >= localTotal) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function generateSpawnPoints(
+  count: number,
+  arenaRadius: number,
+  spawnRadius: number,
+  arenaShape: ArenaShape = "circle",
+  arenaSeed = 1,
+): Vec2[] {
+  const rand = createSeededRandom(arenaSeed);
+  const safeCount = Math.max(1, count);
+  const baseAngle = rand() * Math.PI * 2;
+  const angleStep = (Math.PI * 2) / safeCount;
+  const points: Vec2[] = [];
+
+  for (let i = 0; i < safeCount; i += 1) {
+    const jitterAngle = (rand() - 0.5) * angleStep * 0.24;
+    const angle = baseAngle + i * angleStep + jitterAngle;
+    const shapeMaxR = getArenaRadiusAtAngle(
+      angle,
+      arenaRadius,
+      arenaShape,
+      arenaSeed,
+    );
+    const targetR = Math.min(
+      shapeMaxR - spawnRadius - 2.2,
+      Math.max(spawnRadius * 2.8, shapeMaxR * 0.56),
+    );
+    const jitterRadius = (rand() - 0.5) * 1.8;
+    const radius = Math.max(
+      spawnRadius + 2.0,
+      Math.min(shapeMaxR - spawnRadius - 1.8, targetR + jitterRadius),
+    );
+    points.push({
+      x: round2(Math.cos(angle) * radius),
+      y: round2(Math.sin(angle) * radius),
+    });
+  }
+
+  // Shuffle deterministically so player 1 doesn't always take the same slot
+  for (let i = points.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = points[i];
+    points[i] = points[j];
+    points[j] = tmp;
+  }
+
+  return points;
 }
 
 /** Canonical rounded/sampled polygon so host and clients rasterize identical geometry. */
@@ -122,18 +267,79 @@ export class GameEngine {
   public players: PlayerState[] = [];
   public status: GameStatus = "idle";
   public timeRemainingSec = 180;
+  public countdownSec = 0;
   public gridDirty = true;
   public localPlayerId: OwnerId = 1;
+  public pickups: PowerUpPickup[] = [];
   public onCapture?: (playerId: OwnerId, trail: Vec2[]) => void;
 
   private localCustomization: PlayerCustomization = {};
   private humanRoster: HumanPlayerSpec[] | null = null;
   private lastMaskVersion = 0;
   private lastDisplayedSecond = -1;
+  private lastDisplayedCountdown = -1;
   private botBrains = new Map<OwnerId, BotBrain>();
   private wallHugTime = new Map<OwnerId, number>();
   private respawnTimers = new Map<OwnerId, number>();
   private spawnPoints = new Map<OwnerId, Vec2>();
+  private pendingEvents: GameEvent[] = [];
+  private killStreaks = new Map<OwnerId, { count: number; lastTime: number }>();
+  private activeEffects = new Map<OwnerId, Map<PowerUpType, number>>();
+  private frozenUntil = new Map<OwnerId, number>();
+  private nextPickupId = 1;
+  private pickupSpawnTimer = POWERUP_FIRST_SPAWN_SEC;
+  private bonusCoins = 0;
+  private elapsedSec = 0;
+
+  public hasActiveEffect(playerId: OwnerId, type: PowerUpType): boolean {
+    return (this.activeEffects.get(playerId)?.get(type) ?? 0) > 0;
+  }
+
+  public isPlayerFrozen(playerId: OwnerId): boolean {
+    return (this.frozenUntil.get(playerId) ?? 0) > this.elapsedSec;
+  }
+
+  public getFrozenRemainingSec(playerId: OwnerId): number {
+    const remaining = (this.frozenUntil.get(playerId) ?? 0) - this.elapsedSec;
+    return remaining > 0 ? round2(remaining) : 0;
+  }
+
+  public getPlayerEffects(playerId: OwnerId): RemotePlayerEffect[] {
+    const map = this.activeEffects.get(playerId);
+    if (!map || map.size === 0) {
+      return [];
+    }
+    const out: RemotePlayerEffect[] = [];
+    map.forEach((remainingSec, type) => {
+      if (remainingSec > 0) {
+        out.push({ type, remainingSec: round2(remainingSec) });
+      }
+    });
+    return out;
+  }
+
+  public getSpeedBoostLevel(playerId: OwnerId): 0 | 1 | 2 {
+    if (this.hasActiveEffect(playerId, "speed")) {
+      return 2;
+    }
+    const hug = this.wallHugTime.get(playerId) ?? 0;
+    if (hug >= RIM_BOOST_STAGE2_SEC) {
+      return 2;
+    }
+    if (hug >= RIM_BOOST_STAGE1_SEC) {
+      return 1;
+    }
+    return 0;
+  }
+
+  public consumeEvents(): GameEvent[] {
+    if (this.pendingEvents.length === 0) {
+      return [];
+    }
+    const out = this.pendingEvents;
+    this.pendingEvents = [];
+    return out;
+  }
 
   constructor(
     config: Partial<GameConfig> = {},
@@ -147,6 +353,8 @@ export class GameEngine {
     this.mask = new TerritoryMask(
       this.config.maskSize,
       this.config.arenaRadius,
+      this.config.arenaShape ?? "circle",
+      this.config.arenaSeed ?? 1,
     );
     this.localCustomization = localCustomization;
     this.humanRoster = options.humanPlayers ?? null;
@@ -171,27 +379,27 @@ export class GameEngine {
   }
 
   private ensureDistinctBotColors(): void {
-    const used = new Set<string>();
     const local = this.players.find((p) => !p.isBot);
-    if (local) {
-      used.add(local.color.toUpperCase());
-    }
+    const team1Color = local?.color ?? PLAYER_PALETTES[0].color;
+    const team1TrailColor = local?.trailColor ?? team1Color;
+
+    const enemyPalette =
+      PLAYER_PALETTES.find(
+        (pal) => pal.color.toUpperCase() !== team1Color.toUpperCase(),
+      ) ?? PLAYER_PALETTES[1];
 
     for (let i = 0; i < this.players.length; i += 1) {
       const p = this.players[i];
       if (!p.isBot) {
         continue;
       }
-      if (!used.has(p.color.toUpperCase())) {
-        used.add(p.color.toUpperCase());
-        continue;
+      if (p.teamId === 1) {
+        p.color = team1Color;
+        p.trailColor = team1TrailColor;
+      } else {
+        p.color = enemyPalette.color;
+        p.trailColor = enemyPalette.trailColor;
       }
-      const fallbackPalette =
-        PLAYER_PALETTES.find((pal) => !used.has(pal.color.toUpperCase())) ??
-        PLAYER_PALETTES[1];
-      p.color = fallbackPalette.color;
-      p.trailColor = fallbackPalette.trailColor;
-      used.add(p.color.toUpperCase());
     }
   }
 
@@ -203,16 +411,31 @@ export class GameEngine {
     this.wallHugTime.clear();
     this.respawnTimers.clear();
     this.spawnPoints.clear();
+    this.pendingEvents = [];
+    this.killStreaks.clear();
+    this.activeEffects.clear();
+    this.frozenUntil.clear();
+    this.pickups = [];
+    this.nextPickupId = 1;
+    this.pickupSpawnTimer = POWERUP_FIRST_SPAWN_SEC;
+    this.bonusCoins = 0;
+    this.elapsedSec = 0;
     this.status = "playing";
+    this.countdownSec = this.config.countdownSec ?? 0;
+    this.lastDisplayedCountdown = Math.ceil(this.countdownSec);
     this.timeRemainingSec = this.config.matchDurationSec;
     this.lastDisplayedSecond = Math.ceil(this.timeRemainingSec);
 
-    const spawnPoints: Vec2[] = [
-      { x: -6, y: 0 },
-      { x: 6, y: 0 },
-      { x: 0, y: -6 },
-      { x: 0, y: 6 },
-    ];
+    const totalSlots = this.humanRoster?.length
+      ? this.humanRoster.length
+      : Math.min(1 + botCount, PLAYER_PALETTES.length);
+    const spawnPoints = generateSpawnPoints(
+      totalSlots,
+      this.config.arenaRadius,
+      spawnRadius,
+      this.config.arenaShape ?? "circle",
+      this.config.arenaSeed ?? 1,
+    );
 
     if (this.humanRoster && this.humanRoster.length > 0) {
       const usedColors = new Set<string>();
@@ -262,13 +485,10 @@ export class GameEngine {
         });
 
         if (spec.isBot) {
-          this.botBrains.set(spec.id, {
-            phase: "expand",
-            timer: 1.4,
-            curveDir: 1,
-            homeAnchor: { x: spawn.x, y: spawn.y },
-            outAngle: normalizeAngle(startAngle + 0.35),
-          });
+          this.botBrains.set(
+            spec.id,
+            createBotBrain(spawn, startAngle, pickRandomPersonality()),
+          );
         }
       }
 
@@ -278,6 +498,21 @@ export class GameEngine {
     }
 
     const totalPlayers = Math.min(1 + botCount, PLAYER_PALETTES.length);
+    const isTeamMode = totalPlayers >= 4;
+    const enemyNames = BOT_NAMES.slice(1);
+
+    // Always use exactly 2 team colors on the map (You + Ally vs Enemies)
+    const team1Color =
+      this.localCustomization.color ?? PLAYER_PALETTES[0].color;
+    const team1TrailColor =
+      this.localCustomization.trailColor ??
+      this.localCustomization.color ??
+      PLAYER_PALETTES[0].trailColor;
+    const enemyPalette =
+      PLAYER_PALETTES.find(
+        (pal) => pal.color.toUpperCase() !== team1Color.toUpperCase(),
+      ) ?? PLAYER_PALETTES[1];
+
     for (let i = 0; i < totalPlayers; i += 1) {
       const palette = PLAYER_PALETTES[i];
       const spawn = spawnPoints[i];
@@ -290,47 +525,49 @@ export class GameEngine {
       );
 
       const isLocal = i === 0;
-      const color =
-        isLocal && this.localCustomization.color
-          ? this.localCustomization.color
-          : palette.color;
+      const isAllyBot = isTeamMode && i === 1;
+      const teamId: TeamId = isLocal || isAllyBot ? 1 : 2;
+      const startAngle = Math.atan2(-spawn.y, -spawn.x);
+
+      const color = teamId === 1 ? team1Color : enemyPalette.color;
       const trailColor =
-        isLocal && this.localCustomization.trailColor
-          ? this.localCustomization.trailColor
-          : isLocal && this.localCustomization.color
-            ? this.localCustomization.color
-            : palette.trailColor;
+        teamId === 1 ? team1TrailColor : enemyPalette.trailColor;
+      const botName = isAllyBot
+        ? BOT_NAMES[0]
+        : enemyNames[(i - 1) % enemyNames.length];
       const name =
         isLocal && this.localCustomization.name
           ? this.localCustomization.name
-          : palette.name;
+          : isLocal
+            ? palette.name
+            : botName;
+      const botPersonality = isLocal ? undefined : pickRandomPersonality();
 
       this.players.push({
         id: palette.id,
-        name: isLocal ? name : "Chicken",
+        name,
         color,
         trailColor,
         isBot: !isLocal,
         isAlive: true,
+        teamId,
+        botPersonality,
         position: { x: spawn.x, y: spawn.y },
-        angle: isLocal ? 0 : Math.PI,
-        targetAngle: isLocal ? 0 : Math.PI,
+        angle: startAngle,
+        targetAngle: startAngle,
         isOutside: false,
         trail: [],
         ownedCount,
         kills: 0,
-        direction: isLocal ? "right" : "left",
-        nextDirection: isLocal ? "right" : "left",
+        direction: angleToDirection(startAngle),
+        nextDirection: angleToDirection(startAngle),
       });
 
-      if (!isLocal) {
-        this.botBrains.set(palette.id, {
-          phase: "expand",
-          timer: 1.4,
-          curveDir: 1,
-          homeAnchor: { x: spawn.x, y: spawn.y },
-          outAngle: Math.PI * 0.65,
-        });
+      if (!isLocal && botPersonality) {
+        this.botBrains.set(
+          palette.id,
+          createBotBrain(spawn, startAngle, botPersonality),
+        );
       }
     }
 
@@ -346,6 +583,34 @@ export class GameEngine {
     );
   }
 
+  private getFriendlyIds(player: PlayerState): OwnerId[] {
+    if (player.teamId === undefined) {
+      return [player.id];
+    }
+    const ids: OwnerId[] = [];
+    for (let i = 0; i < this.players.length; i += 1) {
+      const p = this.players[i];
+      if (p.teamId === player.teamId) {
+        ids.push(p.id);
+      }
+    }
+    return ids;
+  }
+
+  private isFriendlyOwner(player: PlayerState, ownerId: OwnerId): boolean {
+    if (ownerId === 0) {
+      return false;
+    }
+    if (ownerId === player.id) {
+      return true;
+    }
+    if (player.teamId === undefined) {
+      return false;
+    }
+    const owner = this.players.find((p) => p.id === ownerId);
+    return owner !== undefined && owner.teamId === player.teamId;
+  }
+
   /**
    * Applies an authoritative capture polygon received from the multiplayer host.
    */
@@ -353,10 +618,33 @@ export class GameEngine {
     if (points.length === 0) {
       return false;
     }
-    this.mask.captureLoop(playerId, points);
+    const player = this.players.find((p) => p.id === playerId);
+    const beforeCells = player?.ownedCount ?? 0;
+    const friendlyIds = player ? this.getFriendlyIds(player) : [playerId];
+    this.mask.captureLoop(playerId, points, friendlyIds);
     this.refreshOwnedCounts();
     this.lastMaskVersion = this.mask.version;
     this.gridDirty = true;
+
+    if (player) {
+      const cellsGained = Math.max(0, player.ownedCount - beforeCells);
+      const percentGained =
+        this.mask.totalArenaCells > 0
+          ? (cellsGained / this.mask.totalArenaCells) * 100
+          : 0;
+      const lastPoint = points[points.length - 1];
+      this.pendingEvents.push({
+        type: "capture",
+        playerId: player.id,
+        position: { x: lastPoint.x, y: lastPoint.y },
+        color: player.color,
+        cellsGained,
+        percentGained,
+        isLocal: player.id === this.localPlayerId,
+        bonusCoins: 0,
+        isDouble: false,
+      });
+    }
     return true;
   }
 
@@ -367,6 +655,7 @@ export class GameEngine {
     timeRemainingSec: number,
     status: GameStatus,
     remotePlayers: RemotePlayerSnapshot[],
+    remotePickups?: RemotePickupSnapshot[],
   ): boolean {
     const prevSecond = Math.ceil(this.timeRemainingSec);
     const nextSecond = Math.ceil(timeRemainingSec);
@@ -375,12 +664,30 @@ export class GameEngine {
     this.timeRemainingSec = timeRemainingSec;
     this.status = status;
 
+    if (remotePickups !== undefined) {
+      this.pickups = remotePickups.map((pk) => ({
+        id: pk.id,
+        type: pk.type,
+        position: { x: pk.x, y: pk.y },
+        ageSec: pk.ageSec,
+        lifetimeSec: pk.lifetimeSec,
+      }));
+    }
+
+    const killGainers: PlayerState[] = [];
+    const eliminated: { player: PlayerState; position: Vec2 }[] = [];
+    const respawned: PlayerState[] = [];
+
     for (let i = 0; i < remotePlayers.length; i += 1) {
       const rp = remotePlayers[i];
       const player = this.players.find((p) => p.id === rp.id);
       if (!player) {
         continue;
       }
+      const wasAlive = player.isAlive;
+      const prevKills = player.kills;
+      const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
+
       if (
         player.ownedCount !== rp.ownedCount ||
         player.isAlive !== rp.isAlive ||
@@ -397,6 +704,9 @@ export class GameEngine {
       player.isAlive = rp.isAlive;
       player.ownedCount = rp.ownedCount;
       if (rp.kills !== undefined) {
+        if (rp.kills > prevKills) {
+          killGainers.push(player);
+        }
         player.kills = rp.kills;
       }
       if (rp.isOutside && rp.trail) {
@@ -404,6 +714,108 @@ export class GameEngine {
       } else if (!rp.isOutside) {
         player.trail = [];
       }
+
+      if (rp.effects !== undefined) {
+        const prevMap = this.activeEffects.get(player.id);
+        const prevShieldRemaining = prevMap?.get("shield") ?? 0;
+        const nextMap = new Map<PowerUpType, number>();
+
+        for (let e = 0; e < rp.effects.length; e += 1) {
+          const eff = rp.effects[e];
+          if (eff.remainingSec <= 0) {
+            continue;
+          }
+          nextMap.set(eff.type, eff.remainingSec);
+          const prevRem = prevMap?.get(eff.type) ?? 0;
+          if (prevRem <= 0) {
+            this.pendingEvents.push({
+              type: "powerup_pickup",
+              playerId: player.id,
+              powerUpType: eff.type,
+              position: { x: rp.x, y: rp.y },
+              color: player.color,
+              isLocal: player.id === this.localPlayerId,
+            });
+            if (player.id === this.localPlayerId) {
+              dirty = true;
+            }
+          } else if (
+            player.id === this.localPlayerId &&
+            Math.ceil(prevRem) !== Math.ceil(eff.remainingSec)
+          ) {
+            dirty = true;
+          }
+        }
+
+        // Distinguish a shield shattering (lost early while alive) from natural expiry
+        if (
+          wasAlive &&
+          rp.isAlive &&
+          prevShieldRemaining > 1.2 &&
+          !nextMap.has("shield")
+        ) {
+          this.pendingEvents.push({
+            type: "shield_break",
+            playerId: player.id,
+            position: { x: rp.x, y: rp.y },
+            isLocal: player.id === this.localPlayerId,
+          });
+          if (player.id === this.localPlayerId) {
+            dirty = true;
+          }
+        }
+
+        if (nextMap.size > 0) {
+          this.activeEffects.set(player.id, nextMap);
+        } else if (prevMap && prevMap.size > 0) {
+          this.activeEffects.delete(player.id);
+          if (player.id === this.localPlayerId) {
+            dirty = true;
+          }
+        }
+      }
+
+      if (rp.frozenSec !== undefined) {
+        if (rp.frozenSec > 0) {
+          this.frozenUntil.set(player.id, this.elapsedSec + rp.frozenSec);
+        } else {
+          this.frozenUntil.delete(player.id);
+        }
+      }
+
+      if (wasAlive && !rp.isAlive) {
+        eliminated.push({ player, position: prevPos });
+      } else if (!wasAlive && rp.isAlive) {
+        respawned.push(player);
+      }
+    }
+
+    for (let i = 0; i < eliminated.length; i += 1) {
+      const { player: victim, position } = eliminated[i];
+      const killer =
+        killGainers.find((k) => k.id !== victim.id) ?? killGainers[0] ?? null;
+      this.pendingEvents.push({
+        type: "elimination",
+        killerId: killer?.id ?? 0,
+        victimId: victim.id,
+        position,
+        color: victim.color,
+        killerIsLocal: killer?.id === this.localPlayerId,
+        victimIsLocal: victim.id === this.localPlayerId,
+        killStreak: 1,
+        coinsAwarded: COINS_PER_KILL,
+      });
+    }
+
+    for (let i = 0; i < respawned.length; i += 1) {
+      const player = respawned[i];
+      this.pendingEvents.push({
+        type: "respawn",
+        playerId: player.id,
+        position: { x: player.position.x, y: player.position.y },
+        color: player.color,
+        isLocal: player.id === this.localPlayerId,
+      });
     }
 
     return dirty;
@@ -439,10 +851,22 @@ export class GameEngine {
 
     const dt = Math.min(Math.max(dtSec, 0), 0.05);
     const { arenaRadius, moveSpeed, turnSpeed, trailStep } = this.config;
-    const maxRadius = arenaRadius - 0.55;
+    const arenaShape = this.config.arenaShape ?? "circle";
     let snapshotDirty = false;
 
-    // 3-minute match countdown (relaxed mode: no self-trail death)
+    // Pre-match 3-2-1-GO! countdown before players begin moving
+    if (this.countdownSec > 0) {
+      this.countdownSec = Math.max(0, this.countdownSec - dt);
+      const nextCountdown = Math.ceil(this.countdownSec);
+      if (nextCountdown !== this.lastDisplayedCountdown) {
+        this.lastDisplayedCountdown = nextCountdown;
+        snapshotDirty = true;
+      }
+      return snapshotDirty;
+    }
+
+    // Match countdown
+    this.elapsedSec += dt;
     this.timeRemainingSec = Math.max(0, this.timeRemainingSec - dt);
     const wholeSecond = Math.ceil(this.timeRemainingSec);
     if (wholeSecond !== this.lastDisplayedSecond) {
@@ -454,6 +878,35 @@ export class GameEngine {
       this.status = "gameover";
       return true;
     }
+
+    // Tick active power-up durations
+    if (this.activeEffects.size > 0) {
+      for (const [playerId, map] of Array.from(this.activeEffects.entries())) {
+        for (const [type, remaining] of Array.from(map.entries())) {
+          const nextRem = remaining - dt;
+          if (nextRem <= 0) {
+            map.delete(type);
+            if (playerId === this.localPlayerId) {
+              snapshotDirty = true;
+            }
+          } else {
+            map.set(type, nextRem);
+            if (
+              playerId === this.localPlayerId &&
+              Math.ceil(nextRem) !== Math.ceil(remaining)
+            ) {
+              snapshotDirty = true;
+            }
+          }
+        }
+        if (map.size === 0) {
+          this.activeEffects.delete(playerId);
+        }
+      }
+    }
+
+    // Spawn & age power-up pickups on the arena floor
+    this.updatePickups(dt, arenaRadius, arenaShape);
 
     // Tick respawn timers for eliminated players
     if (this.respawnTimers.size > 0) {
@@ -483,6 +936,19 @@ export class GameEngine {
         continue;
       }
 
+      if (this.isPlayerFrozen(player.id)) {
+        continue;
+      }
+
+      const localBoundaryR = getArenaBoundaryRadiusAt(
+        player.position.x,
+        player.position.y,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const maxRadius = localBoundaryR - 0.55;
+
       if (player.isBot) {
         this.updateBotSteering(player, dt, maxRadius);
       }
@@ -499,19 +965,46 @@ export class GameEngine {
       }
       player.direction = angleToDirection(player.angle);
 
-      // 2. Detect rim hugging & apply 2-stage rim speed boost (5s -> 1.2x, 10s -> 1.5x)
+      // 2. Compute smooth outward boundary normal & detect rim hugging
       const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
       const prevDist = Math.hypot(prevPos.x, prevPos.y);
-      const nx = prevDist > 0.001 ? prevPos.x / prevDist : 0;
-      const ny = prevDist > 0.001 ? prevPos.y / prevDist : 0;
+      const posAngle = prevDist > 0.001 ? Math.atan2(prevPos.y, prevPos.x) : 0;
+      const eps = 0.06;
+      const rMinus = getArenaRadiusAtAngle(
+        posAngle - eps,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const rPlus = getArenaRadiusAtAngle(
+        posAngle + eps,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const dr = (rPlus - rMinus) / (2 * eps);
+      const tRawX =
+        dr * Math.cos(posAngle) - localBoundaryR * Math.sin(posAngle);
+      const tRawY =
+        dr * Math.sin(posAngle) + localBoundaryR * Math.cos(posAngle);
+      const tLen = Math.hypot(tRawX, tRawY) || 1;
+      const tx = tRawX / tLen;
+      const ty = tRawY / tLen;
+      // Outward unit normal perpendicular to the tangent
+      let nx = ty;
+      let ny = -tx;
+      if (nx * Math.cos(posAngle) + ny * Math.sin(posAngle) < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
       const targetOutward =
         nx * Math.cos(player.targetAngle) + ny * Math.sin(player.targetAngle);
       const headingOutward =
         nx * Math.cos(player.angle) + ny * Math.sin(player.angle);
-      const steeringInward = targetOutward < -0.12 || headingOutward < -0.2;
+      const steeringInward = targetOutward < -0.18;
 
-      const rimThreshold = arenaRadius - 0.95;
-      const snapRadius = arenaRadius - 0.22;
+      const rimThreshold = localBoundaryR - 1.05;
       let hugTime = this.wallHugTime.get(player.id) ?? 0;
 
       if (steeringInward || prevDist < rimThreshold) {
@@ -520,7 +1013,40 @@ export class GameEngine {
         hugTime += dt;
       }
 
-      const speedMultiplier = hugTime >= 10 ? 1.5 : hugTime >= 5 ? 1.2 : 1.0;
+      // Smoothly glide heading along the wall tangent when hugging corners
+      if (
+        !steeringInward &&
+        prevDist >= rimThreshold &&
+        headingOutward > 0.02
+      ) {
+        const targetDotT =
+          tx * Math.cos(player.targetAngle) + ty * Math.sin(player.targetAngle);
+        const headingDotT =
+          tx * Math.cos(player.angle) + ty * Math.sin(player.angle);
+        const sign =
+          Math.abs(targetDotT) > 0.08
+            ? Math.sign(targetDotT)
+            : headingDotT >= 0
+              ? 1
+              : -1;
+        const tangentAngle = Math.atan2(ty * sign, tx * sign);
+        const glideDiff = normalizeAngle(tangentAngle - player.angle);
+        player.angle = normalizeAngle(
+          player.angle + glideDiff * Math.min(1, dt * 11),
+        );
+        player.direction = angleToDirection(player.angle);
+      }
+
+      const rimSpeedMult =
+        hugTime >= RIM_BOOST_STAGE2_SEC
+          ? RIM_BOOST_STAGE2_MULT
+          : hugTime >= RIM_BOOST_STAGE1_SEC
+            ? RIM_BOOST_STAGE1_MULT
+            : 1.0;
+      const speedPowerMult = this.hasActiveEffect(player.id, "speed")
+        ? POWERUP_SPEED_MULT
+        : 1.0;
+      const speedMultiplier = rimSpeedMult * speedPowerMult;
 
       // Move continuously forward
       let nextX =
@@ -528,31 +1054,53 @@ export class GameEngine {
       let nextY =
         prevPos.y + Math.sin(player.angle) * moveSpeed * speedMultiplier * dt;
 
-      // 3. Instant rim stick while hugging the edge, instant release when steering inward
+      // 3. Smooth rim clamping along the local boundary radius (no corner snagging)
       let dist = Math.hypot(nextX, nextY);
-      const nearRim = dist >= rimThreshold;
-      if (nearRim && !steeringInward) {
+      const nextLocalBoundaryR = getArenaBoundaryRadiusAt(
+        nextX,
+        nextY,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const nextRimSnap = nextLocalBoundaryR - 0.34;
+      const nearRim = dist >= nextLocalBoundaryR - 1.05;
+      if (nearRim && !steeringInward && dist > nextRimSnap) {
         if (hugTime === 0) {
           hugTime = dt;
         }
-        const snapScale = snapRadius / Math.max(dist, 0.001);
+        const snapScale = nextRimSnap / Math.max(dist, 0.001);
         nextX *= snapScale;
         nextY *= snapScale;
-        dist = snapRadius;
+        dist = nextRimSnap;
       } else if (steeringInward || !nearRim) {
         hugTime = 0;
       }
 
       this.wallHugTime.set(player.id, hugTime);
 
-      if (dist > maxRadius && (steeringInward || !nearRim)) {
-        const scale = maxRadius / dist;
+      const nextMaxRadius = nextLocalBoundaryR - 0.55;
+      if (dist > nextMaxRadius && (steeringInward || !nearRim)) {
+        const scale = nextMaxRadius / dist;
         nextX *= scale;
         nextY *= scale;
       }
 
       player.position.x = nextX;
       player.position.y = nextY;
+
+      // 3b. Power-up pickup collection
+      for (let k = this.pickups.length - 1; k >= 0; k -= 1) {
+        const pickup = this.pickups[k];
+        if (
+          Math.hypot(nextX - pickup.position.x, nextY - pickup.position.y) <=
+          POWERUP_PICKUP_RADIUS
+        ) {
+          this.pickups.splice(k, 1);
+          this.applyPowerUp(player, pickup.type);
+          snapshotDirty = true;
+        }
+      }
 
       // 4. Trail-cut check: moving across another player's active trail kills them
       const curPos: Vec2 = { x: nextX, y: nextY };
@@ -562,20 +1110,74 @@ export class GameEngine {
           victim.id === player.id ||
           !victim.isAlive ||
           !victim.isOutside ||
-          victim.trail.length < 2
+          victim.trail.length < 2 ||
+          (victim.teamId !== undefined &&
+            player.teamId !== undefined &&
+            victim.teamId === player.teamId)
         ) {
           continue;
         }
         if (this.doesMoveCutTrail(prevPos, curPos, victim)) {
+          // Shield absorbs a trail cut safely and shatters
+          if (this.hasActiveEffect(victim.id, "shield")) {
+            this.activeEffects.get(victim.id)?.delete("shield");
+            this.pendingEvents.push({
+              type: "shield_break",
+              playerId: victim.id,
+              position: { x: victim.position.x, y: victim.position.y },
+              isLocal: victim.id === this.localPlayerId,
+            });
+            snapshotDirty = true;
+            continue;
+          }
+
           player.kills += 1;
+          const prevStreak = this.killStreaks.get(player.id);
+          const nextStreak =
+            prevStreak &&
+            this.elapsedSec - prevStreak.lastTime <= STREAK_WINDOW_SEC
+              ? prevStreak.count + 1
+              : 1;
+          this.killStreaks.set(player.id, {
+            count: nextStreak,
+            lastTime: this.elapsedSec,
+          });
+          const streakMult =
+            nextStreak >= 4
+              ? 3
+              : nextStreak === 3
+                ? 2
+                : nextStreak === 2
+                  ? 1.5
+                  : 1;
+          const coinsAwarded = Math.round(COINS_PER_KILL * streakMult);
+          if (
+            player.id === this.localPlayerId &&
+            coinsAwarded > COINS_PER_KILL
+          ) {
+            this.bonusCoins += coinsAwarded - COINS_PER_KILL;
+          }
+
+          this.pendingEvents.push({
+            type: "elimination",
+            killerId: player.id,
+            victimId: victim.id,
+            position: { x: victim.position.x, y: victim.position.y },
+            color: victim.color,
+            killerIsLocal: player.id === this.localPlayerId,
+            victimIsLocal: victim.id === this.localPlayerId,
+            killStreak: nextStreak,
+            coinsAwarded,
+          });
           this.eliminatePlayer(victim);
           snapshotDirty = true;
         }
       }
 
       // 5. Check territory ownership at the player's new position
+      // In 2v2 team mode, teammate territory shares the same color and counts as home turf.
       const ownerHere = this.mask.getOwnerAt(nextX, nextY);
-      const insideOwn = ownerHere === player.id;
+      const insideOwn = this.isFriendlyOwner(player, ownerHere);
 
       if (insideOwn) {
         if (player.isOutside && player.trail.length > 0) {
@@ -585,7 +1187,46 @@ export class GameEngine {
             [...player.trail, { x: nextX, y: nextY }],
             110,
           );
-          this.mask.captureLoop(player.id, closedTrail);
+          const beforeCells = player.ownedCount;
+          const isDouble = this.hasActiveEffect(player.id, "double");
+          const friendlyIds = this.getFriendlyIds(player);
+          this.mask.captureLoop(player.id, closedTrail, friendlyIds);
+          if (isDouble) {
+            // Double Capture expands captured border outward along the loop
+            for (let t = 0; t < closedTrail.length; t += 2) {
+              const pt = closedTrail[t];
+              this.mask.claimCircle(pt.x, pt.y, 1.35, player.id);
+            }
+          }
+          this.refreshOwnedCounts();
+          const cellsGained = Math.max(0, player.ownedCount - beforeCells);
+          const percentGained =
+            this.mask.totalArenaCells > 0
+              ? (cellsGained / this.mask.totalArenaCells) * 100
+              : 0;
+          let captureBonus = 0;
+          if (percentGained >= MASSIVE_CAPTURE_PCT) {
+            captureBonus = MASSIVE_CAPTURE_BONUS_COINS;
+          } else if (percentGained >= HUGE_CAPTURE_PCT) {
+            captureBonus = HUGE_CAPTURE_BONUS_COINS;
+          }
+          if (isDouble && captureBonus > 0) {
+            captureBonus *= 2;
+          }
+          if (player.id === this.localPlayerId && captureBonus > 0) {
+            this.bonusCoins += captureBonus;
+          }
+          this.pendingEvents.push({
+            type: "capture",
+            playerId: player.id,
+            position: { x: nextX, y: nextY },
+            color: player.color,
+            cellsGained,
+            percentGained,
+            isLocal: player.id === this.localPlayerId,
+            bonusCoins: captureBonus,
+            isDouble,
+          });
           this.onCapture?.(player.id, closedTrail);
           player.trail = [];
           player.isOutside = false;
@@ -667,68 +1308,21 @@ export class GameEngine {
       return;
     }
 
-    brain.timer -= dt;
-    const distFromCenter = Math.hypot(bot.position.x, bot.position.y);
-    const nearWall = distFromCenter > maxRadius - 2.6;
-
-    if (!bot.isOutside) {
-      // Save a reliable home anchor inside own red territory while heading out
-      brain.homeAnchor.x = bot.position.x;
-      brain.homeAnchor.y = bot.position.y;
-
-      if (brain.phase === "return" || brain.timer <= 0) {
-        brain.phase = "expand";
-        brain.timer = 1.6 + Math.random() * 0.9;
-        brain.curveDir = Math.random() < 0.5 ? 1 : -1;
-        // Pick an outward direction biased gently back toward the arena center
-        const toCenter = Math.atan2(-bot.position.y, -bot.position.x);
-        const spread = (Math.random() - 0.5) * 2.2;
-        brain.outAngle = normalizeAngle(toCenter + spread);
-      }
-
-      bot.targetAngle = brain.outAngle;
-    } else if (brain.phase === "expand") {
-      bot.targetAngle = brain.outAngle;
-      if (brain.timer <= 0 || nearWall) {
-        brain.phase = "curve";
-        brain.timer = 1.0 + Math.random() * 0.55;
-      }
-    } else if (brain.phase === "curve") {
-      // Gentle smooth arc to form a clean little loop before returning home
-      bot.targetAngle = normalizeAngle(bot.angle + brain.curveDir * 1.65 * dt);
-      if (brain.timer <= 0 || nearWall) {
-        brain.phase = "return";
-        brain.timer = 4.0;
-      }
-    } else {
-      // Revalidate return anchor in case the local player captured it
-      const anchorOwner = this.mask.getOwnerAt(
-        brain.homeAnchor.x,
-        brain.homeAnchor.y,
-      );
-      if (anchorOwner !== bot.id || brain.timer <= 0) {
-        const nearest = this.findNearestOwnedPoint(bot.id, bot.position);
-        if (nearest) {
-          brain.homeAnchor.x = nearest.x;
-          brain.homeAnchor.y = nearest.y;
-          brain.timer = 4.0;
-        } else {
-          // Bot has no remaining territory — steer gently toward the center
-          bot.targetAngle = Math.atan2(-bot.position.y, -bot.position.x);
-          return;
-        }
-      }
-
-      // Steer smoothly back into the red home territory to close & claim the loop!
-      const backAngle = Math.atan2(
-        brain.homeAnchor.y - bot.position.y,
-        brain.homeAnchor.x - bot.position.x,
-      );
-      bot.targetAngle = backAngle;
-    }
+    bot.targetAngle = computeBotTargetAngle({
+      bot,
+      brain,
+      players: this.players,
+      mask: this.mask,
+      dt,
+      maxRadius,
+      difficultyLevel: this.config.botDifficultyLevel ?? 1,
+      findNearestOwnedPoint: (ownerId, from) =>
+        this.findNearestOwnedPoint(ownerId, from),
+    });
   }
 
   private findNearestOwnedPoint(ownerId: OwnerId, from: Vec2): Vec2 | null {
+    const ownerPlayer = this.players.find((p) => p.id === ownerId);
     const { size, owners } = this.mask;
     let bestDistSq = Infinity;
     let bestX = 0;
@@ -740,7 +1334,12 @@ export class GameEngine {
       const dy = wy - from.y;
       const rowOffset = gy * size;
       for (let gx = 0; gx < size; gx += 1) {
-        if (owners[rowOffset + gx] !== ownerId) {
+        const cellOwner = owners[rowOffset + gx];
+        if (
+          ownerPlayer
+            ? !this.isFriendlyOwner(ownerPlayer, cellOwner)
+            : cellOwner !== ownerId
+        ) {
           continue;
         }
         const wx = this.mask.maskToWorldCoord(gx);
@@ -815,7 +1414,108 @@ export class GameEngine {
     player.trail = [];
     this.botBrains.delete(player.id);
     this.wallHugTime.delete(player.id);
+    this.activeEffects.delete(player.id);
+    this.frozenUntil.delete(player.id);
+
+    if (this.config.suddenDeath) {
+      const local = this.getLocalPlayer();
+      const enemiesAlive = this.players.some(
+        (p) =>
+          p.isAlive &&
+          p.id !== this.localPlayerId &&
+          (local?.teamId === undefined || p.teamId !== local.teamId),
+      );
+      if (!local?.isAlive || !enemiesAlive) {
+        this.status = "gameover";
+      }
+      return;
+    }
+
     this.respawnTimers.set(player.id, RESPAWN_DELAY_SEC);
+  }
+
+  private updatePickups(
+    dt: number,
+    arenaRadius: number,
+    arenaShape: ArenaShape,
+  ): void {
+    for (let i = this.pickups.length - 1; i >= 0; i -= 1) {
+      this.pickups[i].ageSec += dt;
+      if (this.pickups[i].ageSec >= this.pickups[i].lifetimeSec) {
+        this.pickups.splice(i, 1);
+      }
+    }
+
+    if (this.pickups.length >= POWERUP_MAX_ACTIVE) {
+      return;
+    }
+
+    this.pickupSpawnTimer -= dt;
+    if (this.pickupSpawnTimer > 0) {
+      return;
+    }
+
+    this.pickupSpawnTimer = POWERUP_SPAWN_INTERVAL_SEC;
+    const types: PowerUpType[] = ["speed", "shield", "freeze", "double"];
+    const type = types[Math.floor(Math.random() * types.length)];
+    const angle = Math.random() * Math.PI * 2;
+    const maxR =
+      getArenaRadiusAtAngle(
+        angle,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      ) - 3.2;
+    const radius = Math.max(
+      2.0,
+      Math.sqrt(Math.random()) * Math.max(2.0, maxR),
+    );
+    this.pickups.push({
+      id: this.nextPickupId++,
+      type,
+      position: {
+        x: round2(Math.cos(angle) * radius),
+        y: round2(Math.sin(angle) * radius),
+      },
+      ageSec: 0,
+      lifetimeSec: POWERUP_LIFETIME_SEC,
+    });
+  }
+
+  private applyPowerUp(player: PlayerState, type: PowerUpType): void {
+    const duration = POWERUP_DURATIONS[type];
+    let map = this.activeEffects.get(player.id);
+    if (!map) {
+      map = new Map<PowerUpType, number>();
+      this.activeEffects.set(player.id, map);
+    }
+    map.set(type, duration);
+
+    if (type === "freeze") {
+      const freezeEnd = this.elapsedSec + duration;
+      for (let i = 0; i < this.players.length; i += 1) {
+        const rival = this.players[i];
+        if (
+          rival.id === player.id ||
+          !rival.isAlive ||
+          (player.teamId !== undefined &&
+            rival.teamId !== undefined &&
+            rival.teamId === player.teamId)
+        ) {
+          continue;
+        }
+        this.frozenUntil.set(rival.id, freezeEnd);
+      }
+    }
+
+    this.pendingEvents.push({
+      type: "powerup_pickup",
+      playerId: player.id,
+      powerUpType: type,
+      position: { x: player.position.x, y: player.position.y },
+      color: player.color,
+      isLocal: player.id === this.localPlayerId,
+    });
   }
 
   private respawnPlayer(player: PlayerState): void {
@@ -830,7 +1530,12 @@ export class GameEngine {
         player.id,
       );
       this.gridDirty = true;
-    } else if (this.mask.getOwnerAt(baseSpawn.x, baseSpawn.y) !== player.id) {
+    } else if (
+      !this.isFriendlyOwner(
+        player,
+        this.mask.getOwnerAt(baseSpawn.x, baseSpawn.y),
+      )
+    ) {
       spawn = this.findNearestOwnedPoint(player.id, baseSpawn) ?? baseSpawn;
     }
 
@@ -846,20 +1551,29 @@ export class GameEngine {
     player.direction = angleToDirection(startAngle);
     player.nextDirection = angleToDirection(startAngle);
 
+    this.pendingEvents.push({
+      type: "respawn",
+      playerId: player.id,
+      position: { x: spawn.x, y: spawn.y },
+      color: player.color,
+      isLocal: player.id === this.localPlayerId,
+    });
+
     if (player.isBot) {
-      this.botBrains.set(player.id, {
-        phase: "expand",
-        timer: 1.4,
-        curveDir: Math.random() < 0.5 ? 1 : -1,
-        homeAnchor: { x: spawn.x, y: spawn.y },
-        outAngle: normalizeAngle(startAngle + 0.35),
-      });
+      const nextPersonality = pickRandomPersonality();
+      player.botPersonality = nextPersonality;
+      this.botBrains.set(
+        player.id,
+        createBotBrain(spawn, startAngle, nextPersonality),
+      );
     }
   }
 
   public getSnapshot(): GameSnapshot {
     const totalCells = Math.max(1, this.mask.totalArenaCells);
-    const sorted = [...this.players].sort((a, b) => b.ownedCount - a.ownedCount);
+    const sorted = [...this.players].sort(
+      (a, b) => b.ownedCount - a.ownedCount,
+    );
 
     const leaderboard: LeaderboardEntry[] = sorted.map((player, index) => ({
       id: player.id,
@@ -871,18 +1585,35 @@ export class GameEngine {
       rank: index + 1,
       isLocalPlayer: player.id === this.localPlayerId,
       isAlive: player.isAlive,
+      teamId: player.teamId,
     }));
 
     const localEntry = leaderboard.find((entry) => entry.isLocalPlayer);
     const localRespawn = this.respawnTimers.get(this.localPlayerId) ?? 0;
+    const localEffects = this.activeEffects.get(this.localPlayerId);
+    const activePowerUps: ActivePowerUp[] = [];
+    if (localEffects) {
+      localEffects.forEach((remainingSec, type) => {
+        if (remainingSec > 0) {
+          activePowerUps.push({
+            type,
+            remainingSec: Math.ceil(remainingSec),
+            durationSec: POWERUP_DURATIONS[type],
+          });
+        }
+      });
+    }
 
     return {
       status: this.status,
+      countdownSec: Math.ceil(this.countdownSec),
       timeRemainingSec: Math.ceil(this.timeRemainingSec),
       playerPercentage: localEntry?.percentage ?? 0,
       playerKills: localEntry?.kills ?? 0,
       playerRank: localEntry?.rank ?? leaderboard.length,
       respawnInSec: Math.max(0, Math.ceil(localRespawn)),
+      bonusCoins: this.bonusCoins,
+      activePowerUps,
       leaderboard,
     };
   }

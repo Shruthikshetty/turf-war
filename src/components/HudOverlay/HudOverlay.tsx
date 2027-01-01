@@ -1,4 +1,6 @@
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Animated, Image, Pressable, Text, View } from "react-native";
+import { getPowerUpDef } from "@/constants";
 import type { GameSnapshot } from "@/types";
 import { styles } from "./HudOverlay.style";
 
@@ -20,12 +22,53 @@ export function HudOverlay({
   playerColor,
   onBack,
 }: HudOverlayProps) {
-  const blueEntry = snapshot.leaderboard.find((e) => e.isLocalPlayer);
-  const redEntry = snapshot.leaderboard.find((e) => !e.isLocalPlayer);
+  const localEntry = snapshot.leaderboard.find((e) => e.isLocalPlayer);
+  const localTeamId = localEntry?.teamId;
+  const hasTeams = localTeamId !== undefined;
 
-  const bluePct = blueEntry?.percentage ?? snapshot.playerPercentage;
-  const redPct = redEntry?.percentage ?? 0;
-  const redColor = redEntry?.color ?? "#F43F5E";
+  const bluePct = hasTeams
+    ? snapshot.leaderboard
+        .filter((e) => e.teamId === localTeamId)
+        .reduce((sum, e) => sum + e.percentage, 0)
+    : (localEntry?.percentage ?? snapshot.playerPercentage);
+  const enemyEntries = hasTeams
+    ? snapshot.leaderboard.filter((e) => e.teamId !== localTeamId)
+    : snapshot.leaderboard.filter((e) => !e.isLocalPlayer);
+  const redPct = enemyEntries.reduce((sum, e) => sum + e.percentage, 0);
+  const redColor = enemyEntries[0]?.color ?? "#F43F5E";
+
+  const isTimerUrgent =
+    snapshot.status === "playing" &&
+    snapshot.countdownSec === 0 &&
+    snapshot.timeRemainingSec > 0 &&
+    snapshot.timeRemainingSec <= 10;
+
+  const [timerPulse] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (!isTimerUrgent) {
+      timerPulse.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(timerPulse, {
+          toValue: 1.14,
+          duration: 240,
+          useNativeDriver: true,
+        }),
+        Animated.timing(timerPulse, {
+          toValue: 1,
+          duration: 240,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+    };
+  }, [isTimerUrgent, timerPulse]);
 
   return (
     <View style={styles.container} pointerEvents="box-none">
@@ -53,11 +96,41 @@ export function HudOverlay({
         </View>
       </View>
 
-      <View style={styles.scorePill}>
-        <Text style={styles.percentText}>
+      <Animated.View
+        style={[
+          styles.scorePill,
+          isTimerUrgent && styles.timerUrgentPill,
+          isTimerUrgent && { transform: [{ scale: timerPulse }] },
+        ]}
+      >
+        <Text
+          style={[
+            styles.percentText,
+            isTimerUrgent && styles.timerUrgentText,
+          ]}
+        >
           {formatTime(snapshot.timeRemainingSec)}
         </Text>
-      </View>
+      </Animated.View>
+
+      {snapshot.activePowerUps.length > 0 ? (
+        <View style={styles.powerUpRow} pointerEvents="none">
+          {snapshot.activePowerUps.map((p) => {
+            const def = getPowerUpDef(p.type);
+            return (
+              <View
+                key={p.type}
+                style={[styles.powerUpBadge, { borderColor: def.color }]}
+              >
+                <Image source={def.icon} style={styles.powerUpIcon} />
+                <Text style={[styles.powerUpTimer, { color: def.color }]}>
+                  {p.remainingSec}s
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
 
       {snapshot.status === "playing" && snapshot.respawnInSec > 0 ? (
         <View style={styles.respawnBanner} pointerEvents="none">

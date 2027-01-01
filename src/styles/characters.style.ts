@@ -50,8 +50,21 @@ export const styles = StyleSheet.create({
     letterSpacing: 1.6,
     color: colors.text.primary,
   },
-  headerSpacer: {
-    width: wp(10.5),
+  coinPill: {
+    minWidth: wp(16),
+    paddingHorizontal: wp(2.8),
+    paddingVertical: hp(0.55),
+    borderRadius: wp(6),
+    backgroundColor: colors.surface.main,
+    borderWidth: 1.2,
+    borderColor: colors.gold.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  coinPillText: {
+    fontSize: rf(12.5),
+    fontWeight: "900",
+    color: colors.gold.text,
   },
   previewCard: {
     height: hp(26),
@@ -63,6 +76,16 @@ export const styles = StyleSheet.create({
   },
   previewCanvas: {
     flex: 1,
+  },
+  previewLoaderOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.background.backdrop,
   },
   previewLabelPill: {
     position: "absolute",
@@ -111,9 +134,13 @@ export const styles = StyleSheet.create({
     padding: wp(2),
     gap: hp(0.8),
   },
+  cardLocked: {
+    opacity: 0.72,
+  },
   cardSelected: {
     backgroundColor: colors.surface.active,
     borderWidth: 2.5,
+    opacity: 1,
   },
   cardPressed: {
     transform: [{ scale: 0.96 }],
@@ -132,6 +159,22 @@ export const styles = StyleSheet.create({
     fontSize: rf(10.5),
     fontWeight: "900",
     color: colors.ink,
+  },
+  priceBadge: {
+    position: "absolute",
+    top: wp(1.6),
+    right: wp(1.6),
+    paddingHorizontal: wp(1.6),
+    paddingVertical: hp(0.22),
+    borderRadius: wp(3),
+    backgroundColor: colors.surface.panel,
+    borderWidth: 1,
+    borderColor: colors.gold.border,
+  },
+  priceText: {
+    fontSize: rf(9.2),
+    fontWeight: "800",
+    color: colors.gold.text,
   },
   cardIconWrap: {
     width: wp(14),

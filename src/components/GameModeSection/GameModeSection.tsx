@@ -1,22 +1,36 @@
 import { Pressable, Text, View } from "react-native";
+import type { MatchSize } from "@/types";
 import { styles } from "./GameModeSection.style";
 
 interface GameModeSectionProps {
   playerColor: string;
-  botCount: number;
+  selectedMapName: string;
+  matchSize: MatchSize;
   matchMins: number;
+  onOpenPlaySetup: () => void;
   onOpenMultiplayer: () => void;
 }
 
 export function GameModeSection({
   playerColor,
-  botCount,
+  selectedMapName,
+  matchSize,
   matchMins,
+  onOpenPlaySetup,
   onOpenMultiplayer,
 }: GameModeSectionProps) {
+  const isTeamMode = matchSize === 4;
+
   return (
     <View style={styles.modesSection}>
-      <View style={styles.modeCardActive}>
+      <Pressable
+        onPress={onOpenPlaySetup}
+        accessibilityLabel="Choose arena and game mode"
+        style={({ pressed }) => [
+          styles.modeCardActive,
+          pressed && styles.onlineBannerPressed,
+        ]}
+      >
         <View style={styles.modeArenaPreview}>
           <View style={styles.modeArenaCircle}>
             <View
@@ -28,16 +42,20 @@ export function GameModeSection({
 
         <View style={styles.modeCardBody}>
           <View style={styles.modeTitleRow}>
-            <Text style={styles.modeCardTitle}>Solo vs Bot</Text>
-            <View style={styles.modeSelectedPill}>
-              <Text style={styles.modeSelectedText}>ACTIVE</Text>
+            <Text style={styles.modeCardTitle}>
+              {isTeamMode ? "2v2 Team Battle" : "1v1 Solo vs Bot"}
+            </Text>
+            <View style={styles.sizePill}>
+              <Text style={styles.sizePillText}>{selectedMapName} ›</Text>
             </View>
           </View>
           <Text style={styles.modeCardMeta}>
-            {`1v${botCount} • ${matchMins}:00 Match • Instant Win at 100%`}
+            {isTeamMode
+              ? `You + 1 Ally vs 2 Bots • ${matchMins}:00`
+              : `1v1 Duel • ${matchMins}:00 • Random AI Role`}
           </Text>
         </View>
-      </View>
+      </Pressable>
 
       <Pressable
         onPress={onOpenMultiplayer}

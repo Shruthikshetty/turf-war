@@ -1,4 +1,11 @@
-import type { GameStatus, OwnerId, Vec2 } from "@/types";
+import type {
+  ArenaShape,
+  GameStatus,
+  OwnerId,
+  PowerUpType,
+  Vec2,
+} from "@/types";
+import { ARENA_MAPS, getMapById, type MapId } from "@/constants";
 
 export const DEFAULT_UDP_PORT = 41234;
 export const MAX_LOCAL_PLAYERS = 4;
@@ -18,6 +25,20 @@ export interface NetworkPlayerInfo {
   isBot?: boolean;
 }
 
+export interface NetworkPowerUpEffect {
+  type: PowerUpType;
+  remainingSec: number;
+}
+
+export interface NetworkPowerUpPickup {
+  id: number;
+  type: PowerUpType;
+  x: number;
+  y: number;
+  ageSec: number;
+  lifetimeSec: number;
+}
+
 export interface NetworkPlayerState {
   id: OwnerId;
   x: number;
@@ -29,6 +50,10 @@ export interface NetworkPlayerState {
   kills?: number;
   /** Compact trail tail sent while outside owned territory. */
   trail?: [number, number][];
+  /** Active power-up effects on this player with remaining seconds. */
+  effects?: NetworkPowerUpEffect[];
+  /** Remaining freeze duration in seconds (> 0 when frozen). */
+  frozenSec?: number;
 }
 
 export type NetMessage =
@@ -80,6 +105,9 @@ export type NetMessage =
       seq?: number;
       players: NetworkPlayerInfo[];
       arenaRadius: number;
+      arenaShape?: ArenaShape;
+      arenaSeed?: number;
+      mapId?: MapId;
       maskSize: number;
       matchDurationSec: number;
       startedAtMs: number;
@@ -98,6 +126,7 @@ export type NetMessage =
       timeRemainingSec: number;
       status: GameStatus;
       players: NetworkPlayerState[];
+      pickups?: NetworkPowerUpPickup[];
     }
   | {
       type: "CAPTURE";
@@ -156,6 +185,32 @@ function isOptionalSeq(v: unknown): boolean {
   return v === undefined || isNonNegativeInt(v);
 }
 
+const VALID_ARENA_SHAPES = new Set<ArenaShape>([
+  "circle",
+  "island",
+  "clover",
+  "peanut",
+  "starfish",
+  "waves",
+]);
+
+const VALID_MAP_IDS = new Set<string>(ARENA_MAPS.map((m) => m.id));
+
+function isOptionalArenaShape(v: unknown): boolean {
+  return (
+    v === undefined ||
+    (typeof v === "string" && VALID_ARENA_SHAPES.has(v as ArenaShape))
+  );
+}
+
+function isOptionalMapId(v: unknown): boolean {
+  return v === undefined || (typeof v === "string" && VALID_MAP_IDS.has(v));
+}
+
+function isOptionalFiniteNumber(v: unknown): boolean {
+  return v === undefined || isFiniteNumber(v);
+}
+
 function isGameStatus(v: unknown): v is GameStatus {
   return v === "idle" || v === "playing" || v === "gameover";
 }
@@ -183,6 +238,38 @@ function isNetworkPlayerInfo(v: unknown): v is NetworkPlayerInfo {
   );
 }
 
+const VALID_POWERUP_TYPES = new Set<PowerUpType>([
+  "speed",
+  "shield",
+  "freeze",
+  "double",
+]);
+
+function isPowerUpType(v: unknown): v is PowerUpType {
+  return typeof v === "string" && VALID_POWERUP_TYPES.has(v as PowerUpType);
+}
+
+function isNetworkPowerUpEffect(v: unknown): v is NetworkPowerUpEffect {
+  if (!v || typeof v !== "object") return false;
+  const e = v as Record<string, unknown>;
+  return isPowerUpType(e.type) && isFiniteNumber(e.remainingSec) && e.remainingSec >= 0;
+}
+
+function isNetworkPowerUpPickup(v: unknown): v is NetworkPowerUpPickup {
+  if (!v || typeof v !== "object") return false;
+  const p = v as Record<string, unknown>;
+  return (
+    isNonNegativeInt(p.id) &&
+    isPowerUpType(p.type) &&
+    isFiniteNumber(p.x) &&
+    isFiniteNumber(p.y) &&
+    isFiniteNumber(p.ageSec) &&
+    p.ageSec >= 0 &&
+    isFiniteNumber(p.lifetimeSec) &&
+    p.lifetimeSec > 0
+  );
+}
+
 function isNetworkPlayerState(v: unknown): v is NetworkPlayerState {
   if (!v || typeof v !== "object") return false;
   const p = v as Record<string, unknown>;
@@ -195,7 +282,13 @@ function isNetworkPlayerState(v: unknown): v is NetworkPlayerState {
     typeof p.isAlive === "boolean" &&
     isNonNegativeInt(p.ownedCount) &&
     (p.kills === undefined || isNonNegativeInt(p.kills)) &&
-    (p.trail === undefined || isTrailPoints(p.trail, 256))
+    (p.trail === undefined || isTrailPoints(p.trail, 256)) &&
+    (p.effects === undefined ||
+      (Array.isArray(p.effects) &&
+        p.effects.length <= 8 &&
+        p.effects.every(isNetworkPowerUpEffect))) &&
+    (p.frozenSec === undefined ||
+      (isFiniteNumber(p.frozenSec) && p.frozenSec >= 0))
   );
 }
 
@@ -256,18 +349,32 @@ export function decodeMessage(raw: string): NetMessage | null {
           ? (msg as unknown as NetMessage)
           : null;
 
-      case "START_MATCH":
-        return isOptionalSeq(msg.seq) &&
-          isPlayersArray(msg.players, isNetworkPlayerInfo) &&
-          isFiniteNumber(msg.arenaRadius) &&
-          msg.arenaRadius > 0 &&
-          isNonNegativeInt(msg.maskSize) &&
-          msg.maskSize > 0 &&
-          isFiniteNumber(msg.matchDurationSec) &&
-          msg.matchDurationSec > 0 &&
-          isFiniteNumber(msg.startedAtMs)
-          ? (msg as unknown as NetMessage)
-          : null;
+      case "START_MATCH": {
+        if (
+          !isOptionalSeq(msg.seq) ||
+          !isPlayersArray(msg.players, isNetworkPlayerInfo) ||
+          !isFiniteNumber(msg.arenaRadius) ||
+          msg.arenaRadius <= 0 ||
+          !isOptionalArenaShape(msg.arenaShape) ||
+          !isOptionalMapId(msg.mapId) ||
+          !isOptionalFiniteNumber(msg.arenaSeed) ||
+          !isNonNegativeInt(msg.maskSize) ||
+          msg.maskSize <= 0 ||
+          !isFiniteNumber(msg.matchDurationSec) ||
+          msg.matchDurationSec <= 0 ||
+          !isFiniteNumber(msg.startedAtMs)
+        ) {
+          return null;
+        }
+        // Reject conflicting mapId and arenaShape so engine and renderer agree
+        if (msg.mapId !== undefined && msg.arenaShape !== undefined) {
+          const mapShape = getMapById(msg.mapId as MapId).shape;
+          if (msg.arenaShape !== mapShape) {
+            return null;
+          }
+        }
+        return msg as unknown as NetMessage;
+      }
 
       case "INPUT":
         return isOwnerId(msg.playerId) &&
@@ -281,7 +388,11 @@ export function decodeMessage(raw: string): NetMessage | null {
           isFiniteNumber(msg.timeRemainingSec) &&
           msg.timeRemainingSec >= 0 &&
           isGameStatus(msg.status) &&
-          isPlayersArray(msg.players, isNetworkPlayerState)
+          isPlayersArray(msg.players, isNetworkPlayerState) &&
+          (msg.pickups === undefined ||
+            (Array.isArray(msg.pickups) &&
+              msg.pickups.length <= 16 &&
+              msg.pickups.every(isNetworkPowerUpPickup)))
           ? (msg as unknown as NetMessage)
           : null;
 

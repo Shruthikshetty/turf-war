@@ -1,4 +1,9 @@
-import type { OwnerId, Vec2 } from "@/types";
+import type { ArenaShape, OwnerId, Vec2 } from "@/types";
+import {
+  getArenaBoundaryRadiusAt,
+  getArenaMaskExtent,
+  isInsideArena,
+} from "./arenaShape";
 
 /**
  * High-resolution continuous territory mask for a circular arena.
@@ -7,6 +12,9 @@ import type { OwnerId, Vec2 } from "@/types";
 export class TerritoryMask {
   public readonly size: number;
   public readonly arenaRadius: number;
+  public readonly maskExtent: number;
+  public readonly arenaShape: ArenaShape;
+  public readonly arenaSeed: number;
   /** 0 = neutral, 1+ = player ownerId */
   public readonly owners: Uint8Array;
   /** 1 if pixel lies inside the playable circle, 0 if outside */
@@ -23,9 +31,17 @@ export class TerritoryMask {
   private readonly compId: Int32Array;
   private readonly queue: Int32Array;
 
-  constructor(size: number, arenaRadius: number) {
+  constructor(
+    size: number,
+    arenaRadius: number,
+    arenaShape: ArenaShape = "circle",
+    arenaSeed = 1,
+  ) {
     this.size = size;
     this.arenaRadius = arenaRadius;
+    this.arenaShape = arenaShape;
+    this.arenaSeed = arenaSeed;
+    this.maskExtent = getArenaMaskExtent(arenaRadius, arenaShape, arenaSeed);
     const total = size * size;
     this.owners = new Uint8Array(total);
     this.insideArena = new Uint8Array(total);
@@ -34,7 +50,6 @@ export class TerritoryMask {
     this.compId = new Int32Array(total);
     this.queue = new Int32Array(total);
 
-    const rSq = arenaRadius * arenaRadius;
     let count = 0;
 
     for (let gy = 0; gy < size; gy += 1) {
@@ -42,7 +57,7 @@ export class TerritoryMask {
       for (let gx = 0; gx < size; gx += 1) {
         const wx = this.maskToWorldCoord(gx);
         const idx = gy * size + gx;
-        if (wx * wx + wy * wy <= rSq) {
+        if (isInsideArena(wx, wy, arenaRadius, arenaShape, arenaSeed)) {
           this.insideArena[idx] = 1;
           count += 1;
         }
@@ -80,7 +95,7 @@ export class TerritoryMask {
   }
 
   public maskToWorldCoord(gridCoord: number): number {
-    return ((gridCoord + 0.5) / this.size - 0.5) * 2 * this.arenaRadius;
+    return ((gridCoord + 0.5) / this.size - 0.5) * 2 * this.maskExtent;
   }
 
   public worldToMaskX(wx: number): number {
@@ -88,8 +103,8 @@ export class TerritoryMask {
       0,
       Math.min(
         this.size - 1,
-        Math.floor(((wx / (2 * this.arenaRadius)) + 0.5) * this.size)
-      )
+        Math.floor((wx / (2 * this.maskExtent) + 0.5) * this.size),
+      ),
     );
   }
 
@@ -98,13 +113,15 @@ export class TerritoryMask {
       0,
       Math.min(
         this.size - 1,
-        Math.floor(((wy / (2 * this.arenaRadius)) + 0.5) * this.size)
-      )
+        Math.floor((wy / (2 * this.maskExtent) + 0.5) * this.size),
+      ),
     );
   }
 
   public getOwnerAt(wx: number, wy: number): OwnerId {
-    if (wx * wx + wy * wy > this.arenaRadius * this.arenaRadius) {
+    if (
+      !isInsideArena(wx, wy, this.arenaRadius, this.arenaShape, this.arenaSeed)
+    ) {
       return 0;
     }
     const gx = this.worldToMaskX(wx);
@@ -112,7 +129,12 @@ export class TerritoryMask {
     return this.owners[gy * this.size + gx];
   }
 
-  public claimCircle(cx: number, cy: number, radius: number, ownerId: OwnerId): number {
+  public claimCircle(
+    cx: number,
+    cy: number,
+    radius: number,
+    ownerId: OwnerId,
+  ): number {
     const rSq = radius * radius;
     const minX = this.worldToMaskX(cx - radius);
     const maxX = this.worldToMaskX(cx + radius);
@@ -169,7 +191,7 @@ export class TerritoryMask {
     y0: number,
     x1: number,
     y1: number,
-    thickness: number
+    thickness: number,
   ): void {
     const size = this.size;
     const dx = x1 - x0;
@@ -204,12 +226,16 @@ export class TerritoryMask {
   }
 
   /**
-   * Territory capture when a player's trail reconnects to their territory.
-   * Marks existing territory + trail as walls, finds all connected regions inside
+   * Territory capture when a player's trail reconnects to their (or a teammate's) territory.
+   * Marks existing friendly territory + trail as walls, finds all connected regions inside
    * the circular arena, keeps the largest exterior region open, and fills the trail
    * plus every enclosed region with `ownerId`.
    */
-  public captureLoop(ownerId: OwnerId, trail: Vec2[]): number {
+  public captureLoop(
+    ownerId: OwnerId,
+    trail: Vec2[],
+    friendlyIds?: readonly OwnerId[],
+  ): number {
     if (trail.length === 0) {
       return this.countOwned(ownerId);
     }
@@ -219,13 +245,28 @@ export class TerritoryMask {
     const wall = this.wallMask;
     const comp = this.compId;
     const queue = this.queue;
+    const isFriendly = (id: OwnerId): boolean => {
+      if (id === ownerId) {
+        return true;
+      }
+      if (!friendlyIds) {
+        return false;
+      }
+      for (let f = 0; f < friendlyIds.length; f += 1) {
+        if (friendlyIds[f] === id) {
+          return true;
+        }
+      }
+      return false;
+    };
 
     wall.fill(0);
     comp.fill(-1);
 
-    // 1. Existing player territory acts as a barrier
+    // 1. Existing friendly team territory acts as a barrier
     for (let i = 0; i < total; i += 1) {
-      if (this.owners[i] === ownerId) {
+      const o = this.owners[i];
+      if (o !== 0 && isFriendly(o)) {
         wall[i] = 1;
       }
     }
@@ -241,12 +282,19 @@ export class TerritoryMask {
       prevX = nextX;
       prevY = nextY;
 
-      // If this trail vertex hugs the outer wall, seal the tiny gap to the circle rim
+      // If this trail vertex hugs the outer wall, seal the tiny gap to the arena rim
       const pt = trail[i];
       const dist = Math.hypot(pt.x, pt.y);
-      if (dist >= this.arenaRadius - 1.35 && dist > 0.001) {
-        const edgeX = this.worldToMaskX((pt.x / dist) * (this.arenaRadius - 0.05));
-        const edgeY = this.worldToMaskY((pt.y / dist) * (this.arenaRadius - 0.05));
+      const localR = getArenaBoundaryRadiusAt(
+        pt.x,
+        pt.y,
+        this.arenaRadius,
+        this.arenaShape,
+        this.arenaSeed,
+      );
+      if (dist >= localR - 1.35 && dist > 0.001) {
+        const edgeX = this.worldToMaskX((pt.x / dist) * (localR - 0.05));
+        const edgeY = this.worldToMaskY((pt.y / dist) * (localR - 0.05));
         this.rasterizeSegment(wall, nextX, nextY, edgeX, edgeY, 2);
       }
     }
@@ -341,29 +389,45 @@ export class TerritoryMask {
       exteriorCompId = maxAnyId;
     }
 
-    // 5. Claim trail pixels and every enclosed component
+    // 5. Claim trail pixels and every enclosed component (keeping teammate cells attributed to them)
     let ownedCount = 0;
+    let teamOwnedCount = 0;
     for (let i = 0; i < total; i += 1) {
       if (!this.insideArena[i]) {
         continue;
       }
+      const existing = this.owners[i];
       if (wall[i] === 1 || (comp[i] !== -1 && comp[i] !== exteriorCompId)) {
-        this.owners[i] = ownerId;
+        if (existing === 0 || !isFriendly(existing)) {
+          this.owners[i] = ownerId;
+        }
       }
-      if (this.owners[i] === ownerId) {
+      const updated = this.owners[i];
+      if (updated === ownerId) {
         ownedCount += 1;
+        teamOwnedCount += 1;
+      } else if (updated !== 0 && isFriendly(updated)) {
+        teamOwnedCount += 1;
       }
     }
 
-    // 6. Auto-fill tiny leftover slivers when nearly 100% captured for a clean instant win
-    if (this.totalArenaCells > 0 && ownedCount / this.totalArenaCells >= 0.99) {
+    // 6. Auto-fill tiny leftover slivers when team reaches nearly 100% captured for a clean instant win
+    if (
+      this.totalArenaCells > 0 &&
+      teamOwnedCount / this.totalArenaCells >= 0.99
+    ) {
       ownedCount = 0;
       for (let i = 0; i < total; i += 1) {
         if (!this.insideArena[i]) {
           continue;
         }
-        this.owners[i] = ownerId;
-        ownedCount += 1;
+        const existing = this.owners[i];
+        if (existing === 0 || !isFriendly(existing)) {
+          this.owners[i] = ownerId;
+        }
+        if (this.owners[i] === ownerId) {
+          ownedCount += 1;
+        }
       }
     }
 
@@ -379,8 +443,5 @@ export function segmentsIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
   const ccw = (p1: Vec2, p2: Vec2, p3: Vec2) =>
     (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
 
-  return (
-    ccw(a, c, d) !== ccw(b, c, d) &&
-    ccw(a, b, c) !== ccw(a, b, d)
-  );
+  return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
 }
