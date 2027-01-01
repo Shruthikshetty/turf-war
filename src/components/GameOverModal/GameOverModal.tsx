@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from "react-native";
 import { COINS_PER_KILL, COINS_PER_WIN } from "@/core";
+import { TactileButton } from "@/components/TactileButton/TactileButton";
 import { styles } from "./GameOverModal.style";
 
 interface GameOverModalProps {
@@ -64,11 +65,11 @@ export function GameOverModal({
           </Text>
         </View>
 
-        <Pressable style={styles.playAgainOuter} onPress={onPlayAgain}>
-          <View style={styles.playAgainInner}>
-            <Text style={styles.playAgainText}>PLAY AGAIN</Text>
-          </View>
-        </Pressable>
+        <TactileButton
+          label="PLAY AGAIN"
+          onPress={onPlayAgain}
+          style={styles.playAgainButton}
+        />
 
         <Pressable style={styles.lobbyButton} onPress={onLobby}>
           <Text style={styles.lobbyText}>Back to Lobby</Text>

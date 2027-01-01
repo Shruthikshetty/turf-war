@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { GameCanvas, GameOverModal, HudOverlay } from "@/components";
 import { DEFAULT_GAME_CONFIG, GameEngine } from "@/core";
+import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { useGameStore } from "@/store";
 import type { GameSnapshot } from "@/types";
@@ -46,6 +47,7 @@ export default function GameScreen() {
   });
   const engineRef = useRef<GameEngine>(engine);
 
+  const safeBack = useSafeBack();
   const [resetSignal, setResetSignal] = useState(0);
 
   // Immediately replace any previous match snapshot (e.g. gameover) with the new engine's state
@@ -77,11 +79,7 @@ export default function GameScreen() {
     const unsubLeave = multiplayerSession.onPlayerLeave((playerId) => {
       if (isClient && playerId === 1) {
         multiplayerSession.leaveMatch();
-        if (router.canGoBack()) {
-          router.back();
-        } else {
-          router.replace("/");
-        }
+        safeBack();
         return;
       }
       engine.removePlayer(playerId);
@@ -129,7 +127,7 @@ export default function GameScreen() {
       unsubCapture();
       unsubLeave();
     };
-  }, [isClient, isHost, isMultiplayer, setSnapshot]);
+  }, [isClient, isHost, isMultiplayer, safeBack, setSnapshot]);
 
   const handleHostTick = useCallback(
     (engine: GameEngine) => {
@@ -191,12 +189,8 @@ export default function GameScreen() {
     if (isHost) {
       multiplayerSession.leaveMatch();
     }
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/");
-    }
-  }, [isHost]);
+    safeBack();
+  }, [isHost, safeBack]);
 
   return (
     <View style={styles.container}>
