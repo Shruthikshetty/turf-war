@@ -1,4 +1,4 @@
-# Turf War (`TURF.IO`)
+# Turf Wars
 
 A 3D real-time territory capture game built with React Native, Expo, TypeScript, and Three.js via `expo-gl` — featuring Solo vs Bot and local LAN/hotspot UDP multiplayer.
 
@@ -108,3 +108,8 @@ src/
    npm run android:install:debug
    npm run android:install:release
    ```
+
+## License
+
+- **Source code:** [MIT License](LICENSE)
+- **Assets (`assets/`) & branding:** All Rights Reserved — see [assets/LICENSE](assets/LICENSE). Do not copy, modify, redistribute, or reuse without written permission.
