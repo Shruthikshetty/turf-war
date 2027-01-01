@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import * as THREE from "three";
@@ -25,6 +31,7 @@ export default function CharacterSelectScreen() {
   const [previewCharacterId, setPreviewCharacterId] = useState(
     selectedCharacterId,
   );
+  const [isModelLoading, setIsModelLoading] = useState(true);
   const selectedCharacter = getCharacterById(previewCharacterId);
   const isCharacterUnlocked = (char: CharacterDefinition) =>
     char.price === 0 || unlockedCharacterIds.includes(char.id);
@@ -62,14 +69,28 @@ export default function CharacterSelectScreen() {
       activeModelRef.current.dispose();
     }
 
+    setIsModelLoading(true);
+    let cancelled = false;
     const nextModel = createPlayerModel(
       playerColor,
       selectedCharacter.modelAsset,
-      selectedCharacter.textureAsset
+      selectedCharacter.textureAsset,
+      {
+        showFallback: false,
+        onLoaded: () => {
+          if (!cancelled && mountedRef.current) {
+            setIsModelLoading(false);
+          }
+        },
+      },
     );
     nextModel.group.scale.setScalar(1.9);
     scene.add(nextModel.group);
     activeModelRef.current = nextModel;
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedCharacter.modelAsset, selectedCharacter.textureAsset, playerColor]);
 
   const handleContextCreate = useCallback(
@@ -96,7 +117,15 @@ export default function CharacterSelectScreen() {
       const initialModel = createPlayerModel(
         playerColor,
         selectedCharacter.modelAsset,
-        selectedCharacter.textureAsset
+        selectedCharacter.textureAsset,
+        {
+          showFallback: false,
+          onLoaded: () => {
+            if (mountedRef.current) {
+              setIsModelLoading(false);
+            }
+          },
+        },
       );
       initialModel.group.scale.setScalar(1.9);
       sceneCtx.scene.add(initialModel.group);
@@ -246,6 +275,14 @@ export default function CharacterSelectScreen() {
             style={styles.previewCanvas}
             onContextCreate={handleContextCreate}
           />
+          {isModelLoading ? (
+            <View pointerEvents="none" style={styles.previewLoaderOverlay}>
+              <ActivityIndicator
+                size="small"
+                color={selectedCharacter.accentColor}
+              />
+            </View>
+          ) : null}
           <View style={styles.previewLabelPill}>
             <View
               style={[

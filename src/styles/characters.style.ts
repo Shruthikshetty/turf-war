@@ -77,6 +77,16 @@ export const styles = StyleSheet.create({
   previewCanvas: {
     flex: 1,
   },
+  previewLoaderOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.background.backdrop,
+  },
   previewLabelPill: {
     position: "absolute",
     bottom: hp(1.4),

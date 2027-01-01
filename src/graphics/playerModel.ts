@@ -82,18 +82,29 @@ function createFallbackAvatar(hexColor: string): {
   };
 }
 
+export interface CreatePlayerModelOptions {
+  /** Whether to show the procedural fallback cube while the GLB loads (default: true). */
+  showFallback?: boolean;
+  /** Called once the GLB model has finished loading into the scene (or failed). */
+  onLoaded?: () => void;
+}
+
 /**
- * Loads a GLB model asynchronously and swaps it in over a lightweight
+ * Loads a GLB model asynchronously and optionally swaps it in over a lightweight
  * procedural fallback cube so the character renders immediately.
  */
 export function createPlayerModel(
   initialColor: string,
   modelAsset: number = playerHeroAsset,
-  textureAsset?: number
+  textureAsset?: number,
+  options: CreatePlayerModelOptions = {}
 ): PlayerModelHandle {
+  const { showFallback = true, onLoaded } = options;
   const root = new THREE.Group();
   const fallback = createFallbackAvatar(initialColor);
-  root.add(fallback.group);
+  if (showFallback) {
+    root.add(fallback.group);
+  }
 
   let disposed = false;
   let glbScene: THREE.Object3D | null = null;
@@ -325,10 +336,17 @@ export function createPlayerModel(
           }
         }
       });
-      root.remove(fallback.group);
+      if (showFallback) {
+        root.remove(fallback.group);
+      }
       root.add(model);
+      onLoaded?.();
     } catch (error) {
       console.warn("[playerModel] Failed to load GLB:", error);
+      if (!showFallback) {
+        root.add(fallback.group);
+      }
+      onLoaded?.();
     }
   };
 
