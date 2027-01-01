@@ -74,7 +74,7 @@ export const styles = StyleSheet.create({
     paddingVertical: hp(0.6),
     paddingHorizontal: wp(4),
     borderRadius: wp(10),
-    backgroundColor: "rgba(19, 14, 39, 0.85)",
+    backgroundColor: colors.surface.panel,
     borderWidth: 1,
     borderColor: colors.border.main,
   },
@@ -152,7 +152,7 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
-    borderColor: "rgba(255, 255, 255, 0.35)",
+    borderColor: colors.border.white,
   },
   placeholderInitial: {
     fontSize: rf(20),

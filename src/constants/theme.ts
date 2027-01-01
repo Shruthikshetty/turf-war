@@ -1,8 +1,6 @@
 /**
  * Centralized theme tokens for Turf.io.
- *
- * Colors are grouped semantically (main / light / dark / etc.)
- * so every screen and component stays consistent and readable.
+ * Kept intentionally small so every screen reuses the same palette.
  */
 
 export const colors = {
@@ -11,13 +9,25 @@ export const colors = {
     main: "#22C55E",
     light: "#4ADE80",
     dark: "#15803D",
+    deep: "#145A32",
   },
   secondary: "#38BDF8",
   accent: "#FACC15",
   gold: {
-    main: "#EAB308",
+    main: "#D97706",
     border: "#FDE047",
+    soft: "rgba(250, 204, 21, 0.14)",
     text: "#FFFBEB",
+  },
+  danger: {
+    main: "#F43F5E",
+    border: "#FDA4AF",
+    soft: "rgba(244, 63, 94, 0.9)",
+  },
+  warning: {
+    soft: "rgba(245, 158, 11, 0.14)",
+    border: "rgba(251, 191, 36, 0.6)",
+    text: "#FDE68A",
   },
 
   // Backgrounds & surfaces
@@ -25,26 +35,32 @@ export const colors = {
     main: "#141026",
     glowTop: "#24194A",
     glowBottom: "#1B1538",
+    backdrop: "rgba(10, 8, 22, 0.72)",
   },
   surface: {
-    main: "rgba(38, 32, 68, 0.72)",
-    active: "rgba(44, 58, 108, 0.78)",
-    muted: "rgba(58, 56, 86, 0.45)",
-    input: "rgba(16, 14, 32, 0.55)",
+    main: "rgba(28, 22, 54, 0.85)",
+    active: "rgba(44, 58, 108, 0.82)",
+    panel: "rgba(15, 23, 42, 0.75)",
+    muted: "rgba(148, 163, 184, 0.14)",
+    disabled: "#334155",
   },
 
   // Borders
   border: {
     main: "rgba(138, 122, 214, 0.35)",
-    muted: "rgba(160, 165, 200, 0.18)",
-    input: "rgba(148, 163, 184, 0.3)",
+    muted: "rgba(148, 163, 184, 0.25)",
+    accent: "rgba(56, 189, 248, 0.4)",
+    white: "rgba(255, 255, 255, 0.35)",
   },
 
-  // Status
-  success: {
-    main: "#22C55E",
-    soft: "rgba(22, 163, 74, 0.22)",
-    text: "#86EFAC",
+  // Effects
+  glow: {
+    purple: "rgba(124, 58, 237, 0.22)",
+    cyan: "rgba(56, 189, 248, 0.14)",
+  },
+  overlay: {
+    light: "rgba(255, 255, 255, 0.3)",
+    dark: "rgba(0, 0, 0, 0.35)",
   },
 
   // Typography & neutrals
