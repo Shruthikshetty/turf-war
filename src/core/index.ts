@@ -4,6 +4,11 @@ export {
   DEFAULT_GAME_CONFIG,
   PLAYER_PALETTES,
   RESPAWN_DELAY_SEC,
+  XP_PARTICIPATION,
+  XP_PER_CAPTURE_PCT,
+  XP_PER_KILL,
+  XP_PER_LEVEL,
+  XP_PER_WIN,
 } from "./config";
 export { TerritoryMask, segmentsIntersect } from "./territory";
 export { GameEngine } from "./engine";

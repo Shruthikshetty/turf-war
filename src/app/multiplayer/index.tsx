@@ -19,7 +19,7 @@ import {
   type NetworkPlayerInfo,
 } from "@/multiplayer";
 import { useGameStore } from "@/store";
-import { styles } from "./index.style";
+import { styles } from "@/styles/multiplayer.style";
 
 type TabMode = "host" | "join";
 

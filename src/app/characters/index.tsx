@@ -12,7 +12,7 @@ import {
 import { createGameScene, createPlayerModel, type PlayerModelHandle } from "@/graphics";
 import { useSafeBack } from "@/hooks";
 import { useGameStore } from "@/store";
-import { styles } from "./index.style";
+import { styles } from "@/styles/characters.style";
 
 export default function CharacterSelectScreen() {
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);

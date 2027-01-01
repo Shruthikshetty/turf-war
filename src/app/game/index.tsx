@@ -7,7 +7,7 @@ import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { useGameStore } from "@/store";
 import type { GameSnapshot } from "@/types";
-import { styles } from "./index.style";
+import { styles } from "@/styles/game.style";
 
 export default function GameScreen() {
   const params = useLocalSearchParams<{ mode?: string }>();

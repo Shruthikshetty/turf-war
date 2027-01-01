@@ -11,8 +11,8 @@ import {
 } from "@/components";
 import { CHARACTERS, getCharacterById } from "@/constants";
 import { DEFAULT_GAME_CONFIG } from "@/core";
-import { useGameStore } from "@/store";
-import { styles } from "./index.style";
+import { getLevelFromXp, useGameStore } from "@/store";
+import { styles } from "@/styles/lobby.style";
 
 export default function LobbyScreen() {
   const playerName = useGameStore((s) => s.playerName);
@@ -20,6 +20,7 @@ export default function LobbyScreen() {
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const coins = useGameStore((s) => s.coins);
+  const xp = useGameStore((s) => s.xp);
   const soundEnabled = useGameStore((s) => s.soundEnabled);
   const setPlayerName = useGameStore((s) => s.setPlayerName);
   const setPlayerColor = useGameStore((s) => s.setPlayerColor);
@@ -97,6 +98,7 @@ export default function LobbyScreen() {
             onChangePlayerName={setPlayerName}
             playerColor={playerColor}
             selectedCharacter={selectedCharacter}
+            level={getLevelFromXp(xp)}
             bestPercentage={bestPercentage}
             coins={coins}
           />

@@ -18,6 +18,7 @@ interface LobbyTopBarProps {
   onChangePlayerName: (name: string) => void;
   playerColor: string;
   selectedCharacter: CharacterDefinition;
+  level?: number;
   bestPercentage: number;
   coins: number;
 }
@@ -35,6 +36,7 @@ export function LobbyTopBar({
   onChangePlayerName,
   playerColor,
   selectedCharacter,
+  level = 1,
   bestPercentage,
   coins,
 }: LobbyTopBarProps) {
@@ -85,7 +87,7 @@ export function LobbyTopBar({
               style={styles.profileMiniAvatar}
               fallbackTextStyle={styles.profileMiniInitial}
             />
-            <Text style={styles.profileLevelText}>Lv.1</Text>
+            <Text style={styles.profileLevelText}>Lv.{level}</Text>
           </Pressable>
 
           <View style={styles.bestRibbon}>

@@ -2,6 +2,11 @@ import type { GameConfig, OwnerId } from "@/types";
 
 export const COINS_PER_KILL = 10;
 export const COINS_PER_WIN = 50;
+export const XP_PER_LEVEL = 200;
+export const XP_PER_KILL = 25;
+export const XP_PER_WIN = 100;
+export const XP_PARTICIPATION = 20;
+export const XP_PER_CAPTURE_PCT = 2;
 export const RESPAWN_DELAY_SEC = 10;
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
