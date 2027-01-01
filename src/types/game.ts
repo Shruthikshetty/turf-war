@@ -7,6 +7,14 @@ export type TeamId = 1 | 2;
 
 export type MatchSize = 2 | 4;
 
+export type ArenaShape =
+  | "circle"
+  | "island"
+  | "clover"
+  | "peanut"
+  | "starfish"
+  | "waves";
+
 export type BotPersonality =
   | "hunter"
   | "expander"
@@ -87,8 +95,12 @@ export interface LeaderboardEntry {
 }
 
 export interface GameConfig {
-  /** Radius of the circular arena in world units. */
+  /** Radius of the arena in world units. */
   arenaRadius: number;
+  /** Playable arena boundary shape (default: "circle"). */
+  arenaShape?: ArenaShape;
+  /** Optional random seed used for procedural "island" coastline shapes. */
+  arenaSeed?: number;
   /** Radius of each player's starting circular base. */
   spawnRadius: number;
   /** Resolution of the continuous territory mask texture (NxN). */

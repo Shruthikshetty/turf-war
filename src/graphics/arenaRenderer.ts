@@ -1,4 +1,5 @@
-import { TerritoryMask } from "@/core";
+import { getMapById, DEFAULT_MAP_ID, type ArenaMapTheme } from "@/constants";
+import { getArenaOutlinePoints, TerritoryMask } from "@/core";
 import type { OwnerId, Vec2 } from "@/types";
 import { Asset } from "expo-asset";
 import { Platform, Image as RNImage } from "react-native";
@@ -46,6 +47,10 @@ const FLOOR_FRAGMENT_SHADER = `
   uniform vec3 uColor2;
   uniform vec3 uColor3;
   uniform vec3 uColor4;
+  uniform vec3 uFloorCenter;
+  uniform vec3 uFloorEdge;
+  uniform vec3 uRingColor;
+  uniform vec3 uRimColor;
   uniform float uArenaRadius;
   varying vec2 vUv;
   varying vec2 vWorldXZ;
@@ -56,11 +61,11 @@ const FLOOR_FRAGMENT_SHADER = `
 
     float dist = length(vWorldXZ);
     float normDist = clamp(dist / uArenaRadius, 0.0, 1.0);
-    vec3 neutralBase = mix(vec3(0.145, 0.122, 0.255), vec3(0.115, 0.095, 0.215), normDist);
+    vec3 neutralBase = mix(uFloorCenter, uFloorEdge, normDist);
 
     float ringDist = abs(mod(dist, 7.0) - 3.5);
     float ring = 1.0 - smoothstep(0.03, 0.11, ringDist);
-    vec3 floorColor = neutralBase + vec3(0.055, 0.05, 0.085) * ring;
+    vec3 floorColor = mix(neutralBase, uRingColor, ring * 0.55);
 
     vec3 finalColor = floorColor;
 
@@ -97,7 +102,7 @@ const FLOOR_FRAGMENT_SHADER = `
     }
 
     float rimFade = smoothstep(uArenaRadius - 0.8, uArenaRadius, dist);
-    finalColor = mix(finalColor, vec3(0.08, 0.06, 0.16), rimFade * 0.55);
+    finalColor = mix(finalColor, uRimColor, rimFade * 0.55);
 
     gl_FragColor = vec4(finalColor, 1.0);
   }
@@ -206,6 +211,8 @@ function disposeTrailRibbon(ribbon: TrailRibbon): void {
 export function createArenaRenderer(
   arenaRadius: number,
   maskSize: number,
+  mapTheme: ArenaMapTheme = getMapById(DEFAULT_MAP_ID),
+  arenaSeed = 1,
 ): ArenaRenderer {
   const group = new THREE.Group();
   let disposed = false;
@@ -243,7 +250,23 @@ export function createArenaRenderer(
   const h3 = new Float32Array(total);
   const h4 = new Float32Array(total);
 
-  const floorGeo = new THREE.CircleGeometry(arenaRadius, 128);
+  const shape = mapTheme.shape;
+  let floorGeo: THREE.BufferGeometry;
+  if (shape === "circle") {
+    floorGeo = new THREE.CircleGeometry(arenaRadius, 128);
+  } else {
+    const outline = getArenaOutlinePoints(arenaRadius, shape, 160, arenaSeed);
+    const floorShape = new THREE.Shape();
+    outline.forEach((p, idx) => {
+      if (idx === 0) {
+        floorShape.moveTo(p.x, -p.y);
+      } else {
+        floorShape.lineTo(p.x, -p.y);
+      }
+    });
+    floorShape.closePath();
+    floorGeo = new THREE.ShapeGeometry(floorShape);
+  }
   floorGeo.rotateX(-Math.PI / 2);
   const posAttr = floorGeo.getAttribute("position");
   const uvAttr = floorGeo.getAttribute("uv");
@@ -268,6 +291,10 @@ export function createArenaRenderer(
       uColor2: { value: new THREE.Color("#F43F5E") },
       uColor3: { value: new THREE.Color("#34D399") },
       uColor4: { value: new THREE.Color("#A78BFA") },
+      uFloorCenter: { value: new THREE.Color(mapTheme.floorCenter) },
+      uFloorEdge: { value: new THREE.Color(mapTheme.floorEdge) },
+      uRingColor: { value: new THREE.Color(mapTheme.ringColor) },
+      uRimColor: { value: new THREE.Color(mapTheme.rimColor) },
       uArenaRadius: { value: arenaRadius },
     },
   });
@@ -376,12 +403,51 @@ export function createArenaRenderer(
     floorMat.uniforms.uHasTexRed.value = 1;
   });
 
-  const baseGeo = new THREE.CylinderGeometry(
-    arenaRadius + 0.65,
-    arenaRadius + 1.05,
-    0.9,
-    128,
-  );
+  let baseGeo: THREE.BufferGeometry;
+  let rimGeo: THREE.BufferGeometry;
+  if (shape === "circle") {
+    baseGeo = new THREE.CylinderGeometry(
+      arenaRadius + 0.65,
+      arenaRadius + 1.05,
+      0.9,
+      128,
+    );
+    rimGeo = new THREE.TorusGeometry(arenaRadius + 0.1, 0.22, 16, 128);
+    rimGeo.rotateX(Math.PI / 2);
+  } else {
+    const baseOutline = getArenaOutlinePoints(
+      arenaRadius + 0.75,
+      shape,
+      160,
+      arenaSeed,
+    );
+    const baseShape = new THREE.Shape();
+    baseOutline.forEach((p, idx) => {
+      if (idx === 0) {
+        baseShape.moveTo(p.x, -p.y);
+      } else {
+        baseShape.lineTo(p.x, -p.y);
+      }
+    });
+    baseShape.closePath();
+    baseGeo = new THREE.ExtrudeGeometry(baseShape, {
+      depth: 0.9,
+      bevelEnabled: false,
+    });
+    baseGeo.rotateX(-Math.PI / 2);
+    baseGeo.translate(0, -0.45, 0);
+
+    const rimOutline = getArenaOutlinePoints(
+      arenaRadius + 0.1,
+      shape,
+      160,
+      arenaSeed,
+    );
+    const rimPoints = rimOutline.map((p) => new THREE.Vector3(p.x, 0, p.y));
+    const rimCurve = new THREE.CatmullRomCurve3(rimPoints, true, "catmullrom", 0.5);
+    rimGeo = new THREE.TubeGeometry(rimCurve, 192, 0.22, 10, true);
+  }
+
   const baseMat = new THREE.MeshStandardMaterial({
     color: 0x130e27,
     roughness: 0.85,
@@ -391,12 +457,11 @@ export function createArenaRenderer(
   baseMesh.position.y = -0.48;
   group.add(baseMesh);
 
-  const rimGeo = new THREE.TorusGeometry(arenaRadius + 0.1, 0.22, 16, 128);
-  rimGeo.rotateX(Math.PI / 2);
+  const rimColor = new THREE.Color(mapTheme.accentColor);
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0x6366f1,
-    emissive: 0x4f46e5,
-    emissiveIntensity: 0.55,
+    color: rimColor,
+    emissive: rimColor,
+    emissiveIntensity: 0.45,
     roughness: 0.28,
     metalness: 0.25,
   });

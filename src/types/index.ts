@@ -1,4 +1,5 @@
 export type {
+  ArenaShape,
   BotPersonality,
   BotPersonalityConfig,
   CellState,

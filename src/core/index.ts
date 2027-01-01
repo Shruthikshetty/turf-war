@@ -15,6 +15,12 @@ export {
   XP_PER_LEVEL,
   XP_PER_WIN,
 } from "./config";
+export {
+  getArenaBoundaryRadiusAt,
+  getArenaOutlinePoints,
+  getArenaRadiusAtAngle,
+  isInsideArena,
+} from "./arenaShape";
 export { TerritoryMask, segmentsIntersect } from "./territory";
 export { GameEngine } from "./engine";
 export type { HumanPlayerSpec, RemotePlayerSnapshot } from "./engine";

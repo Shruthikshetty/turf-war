@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { PanResponder, View } from "react-native";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
-import { getCharacterById, type CharacterId } from "@/constants";
+import {
+  DEFAULT_MAP_ID,
+  getCharacterById,
+  getMapById,
+  type CharacterId,
+  type MapId,
+} from "@/constants";
 import type { GameEngine } from "@/core";
 import {
   createArenaRenderer,
@@ -18,6 +24,7 @@ interface GameCanvasProps {
   engineRef: MutableRefObject<GameEngine>;
   resetSignal: number;
   selectedCharacterId: CharacterId;
+  selectedMapId?: MapId;
   /** When true, positions/states come from the multiplayer host snapshot. */
   isRemoteClient?: boolean;
   /** Optional per-frame hook called right after the host advances simulation. */
@@ -33,6 +40,7 @@ export function GameCanvas({
   engineRef,
   resetSignal,
   selectedCharacterId,
+  selectedMapId = DEFAULT_MAP_ID,
   isRemoteClient = false,
   onHostTick,
   onAngleChange,
@@ -134,9 +142,12 @@ export function GameCanvas({
       const engine = engineRef.current;
       const sceneCtx = createGameScene(gl, engine.config.arenaRadius);
       const cameraRig = createCameraRig(sceneCtx.width, sceneCtx.height);
+      const mapTheme = getMapById(selectedMapId);
       const arenaRenderer = createArenaRenderer(
         engine.config.arenaRadius,
-        engine.config.maskSize
+        engine.config.maskSize,
+        mapTheme,
+        engine.config.arenaSeed ?? 1
       );
       const localPlayer = engine.getLocalPlayer();
       const playerModels = new Map<OwnerId, PlayerModelHandle>();
@@ -267,7 +278,7 @@ export function GameCanvas({
 
       frameIdRef.current = requestAnimationFrame(renderLoop);
     },
-    [engineRef, onSnapshot, selectedCharacterId]
+    [engineRef, onSnapshot, selectedCharacterId, selectedMapId]
   );
 
   return (

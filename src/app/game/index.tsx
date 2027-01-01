@@ -1,4 +1,5 @@
 import { GameCanvas, GameOverModal, HudOverlay, Minimap } from "@/components";
+import { getMapById } from "@/constants";
 import { GameEngine } from "@/core";
 import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
@@ -14,6 +15,7 @@ export default function GameScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
+  const selectedMapId = useGameStore((s) => s.selectedMapId);
   const matchSize = useGameStore((s) => s.matchSize);
   const xp = useGameStore((s) => s.xp);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
@@ -42,8 +44,13 @@ export default function GameScreen() {
         },
       );
     }
+    const selectedMap = getMapById(selectedMapId);
+    const arenaSeed = Math.floor(Math.random() * 100000) + 1;
     return new GameEngine(
       {
+        arenaRadius: selectedMap.arenaRadius,
+        arenaShape: selectedMap.shape,
+        arenaSeed,
         botCount: matchSize === 4 ? 3 : 1,
         botDifficultyLevel: getLevelFromXp(xp),
       },
@@ -203,6 +210,7 @@ export default function GameScreen() {
         engineRef={engineRef as React.MutableRefObject<GameEngine>}
         resetSignal={resetSignal}
         selectedCharacterId={selectedCharacterId}
+        selectedMapId={selectedMapId}
         isRemoteClient={isClient}
         onHostTick={isHost ? handleHostTick : undefined}
         onAngleChange={handleAngleChange}

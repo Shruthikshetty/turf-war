@@ -1,4 +1,5 @@
 import type {
+  ArenaShape,
   Direction,
   GameConfig,
   GameSnapshot,
@@ -9,6 +10,10 @@ import type {
   TeamId,
   Vec2,
 } from "@/types";
+import {
+  getArenaBoundaryRadiusAt,
+  getArenaRadiusAtAngle,
+} from "./arenaShape";
 import {
   computeBotTargetAngle,
   createBotBrain,
@@ -87,23 +92,31 @@ function generateSpawnPoints(
   count: number,
   arenaRadius: number,
   spawnRadius: number,
+  arenaShape: ArenaShape = "circle",
+  arenaSeed = 1,
 ): Vec2[] {
   const safeCount = Math.max(1, count);
-  const baseRadius = Math.min(
-    arenaRadius - spawnRadius - 2.5,
-    Math.max(spawnRadius * 3.1, arenaRadius * 0.56),
-  );
   const baseAngle = Math.random() * Math.PI * 2;
   const angleStep = (Math.PI * 2) / safeCount;
   const points: Vec2[] = [];
 
   for (let i = 0; i < safeCount; i += 1) {
     const jitterAngle = (Math.random() - 0.5) * angleStep * 0.24;
-    const jitterRadius = (Math.random() - 0.5) * 2.2;
     const angle = baseAngle + i * angleStep + jitterAngle;
+    const shapeMaxR = getArenaRadiusAtAngle(
+      angle,
+      arenaRadius,
+      arenaShape,
+      arenaSeed,
+    );
+    const targetR = Math.min(
+      shapeMaxR - spawnRadius - 2.2,
+      Math.max(spawnRadius * 2.8, shapeMaxR * 0.56),
+    );
+    const jitterRadius = (Math.random() - 0.5) * 1.8;
     const radius = Math.max(
-      spawnRadius + 2.5,
-      Math.min(arenaRadius - spawnRadius - 2.0, baseRadius + jitterRadius),
+      spawnRadius + 2.0,
+      Math.min(shapeMaxR - spawnRadius - 1.8, targetR + jitterRadius),
     );
     points.push({
       x: round2(Math.cos(angle) * radius),
@@ -186,6 +199,8 @@ export class GameEngine {
     this.mask = new TerritoryMask(
       this.config.maskSize,
       this.config.arenaRadius,
+      this.config.arenaShape ?? "circle",
+      this.config.arenaSeed ?? 1,
     );
     this.localCustomization = localCustomization;
     this.humanRoster = options.humanPlayers ?? null;
@@ -253,6 +268,8 @@ export class GameEngine {
       totalSlots,
       this.config.arenaRadius,
       spawnRadius,
+      this.config.arenaShape ?? "circle",
+      this.config.arenaSeed ?? 1,
     );
 
     if (this.humanRoster && this.humanRoster.length > 0) {
@@ -494,7 +511,7 @@ export class GameEngine {
 
     const dt = Math.min(Math.max(dtSec, 0), 0.05);
     const { arenaRadius, moveSpeed, turnSpeed, trailStep } = this.config;
-    const maxRadius = arenaRadius - 0.55;
+    const arenaShape = this.config.arenaShape ?? "circle";
     let snapshotDirty = false;
 
     // 3-minute match countdown (relaxed mode: no self-trail death)
@@ -538,6 +555,15 @@ export class GameEngine {
         continue;
       }
 
+      const localBoundaryR = getArenaBoundaryRadiusAt(
+        player.position.x,
+        player.position.y,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const maxRadius = localBoundaryR - 0.55;
+
       if (player.isBot) {
         this.updateBotSteering(player, dt, maxRadius);
       }
@@ -565,8 +591,8 @@ export class GameEngine {
         nx * Math.cos(player.angle) + ny * Math.sin(player.angle);
       const steeringInward = targetOutward < -0.12 || headingOutward < -0.2;
 
-      const rimThreshold = arenaRadius - 0.95;
-      const snapRadius = arenaRadius - 0.22;
+      const rimThreshold = localBoundaryR - 0.95;
+      const snapRadius = localBoundaryR - 0.22;
       let hugTime = this.wallHugTime.get(player.id) ?? 0;
 
       if (steeringInward || prevDist < rimThreshold) {

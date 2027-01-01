@@ -2,8 +2,11 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
   DEFAULT_CHARACTER_ID,
+  DEFAULT_MAP_ID,
   getCharacterById,
+  getMapById,
   type CharacterId,
+  type MapId,
 } from "@/constants";
 import {
   COINS_PER_KILL,
@@ -39,6 +42,7 @@ interface GameStoreState {
   playerColor: string;
   selectedCharacterId: CharacterId;
   unlockedCharacterIds: CharacterId[];
+  selectedMapId: MapId;
   matchSize: MatchSize;
   bestPercentage: number;
   coins: number;
@@ -49,6 +53,7 @@ interface GameStoreState {
   setPlayerName: (name: string) => void;
   setPlayerColor: (color: string) => void;
   setSelectedCharacterId: (id: CharacterId) => void;
+  setSelectedMapId: (id: MapId) => void;
   setMatchSize: (size: MatchSize) => void;
   unlockCharacter: (id: CharacterId) => boolean;
   toggleSound: () => void;
@@ -69,6 +74,7 @@ export const useGameStore = create<GameStoreState>()(
       playerColor: PLAYER_PALETTES[0].color,
       selectedCharacterId: DEFAULT_CHARACTER_ID,
       unlockedCharacterIds: [DEFAULT_CHARACTER_ID],
+      selectedMapId: DEFAULT_MAP_ID,
       matchSize: 4,
       bestPercentage: 0,
       coins: 0,
@@ -84,6 +90,12 @@ export const useGameStore = create<GameStoreState>()(
             state.unlockedCharacterIds.includes(selectedCharacterId) ||
             getCharacterById(selectedCharacterId).price === 0;
           return isUnlocked ? { selectedCharacterId } : state;
+        }),
+      setSelectedMapId: (selectedMapId) =>
+        set((state) => {
+          const level = getLevelFromXp(state.xp);
+          const map = getMapById(selectedMapId);
+          return level >= map.unlockLevel ? { selectedMapId } : state;
         }),
       setMatchSize: (matchSize) => set({ matchSize }),
       unlockCharacter: (id) => {
@@ -161,7 +173,7 @@ export const useGameStore = create<GameStoreState>()(
     }),
     {
       name: "turf-war-player",
-      version: 3,
+      version: 4,
       storage: createJSONStorage(() => appStorage),
       migrate: (persistedState) => {
         const state = (persistedState ?? {}) as Partial<GameStoreState>;
@@ -170,11 +182,22 @@ export const useGameStore = create<GameStoreState>()(
           state.unlockedCharacterIds.length > 0
             ? state.unlockedCharacterIds
             : [DEFAULT_CHARACTER_ID];
+        const xp = typeof state.xp === "number" ? state.xp : 0;
+        const level = getLevelFromXp(xp);
+        const requestedMap = state.selectedMapId ?? DEFAULT_MAP_ID;
+        const validMapId =
+          level >= getMapById(requestedMap).unlockLevel
+            ? requestedMap
+            : DEFAULT_MAP_ID;
         return {
           ...state,
           unlockedCharacterIds: unlocked,
-          matchSize: state.matchSize === 2 || state.matchSize === 4 ? state.matchSize : 4,
-          xp: typeof state.xp === "number" ? state.xp : 0,
+          selectedMapId: validMapId,
+          matchSize:
+            state.matchSize === 2 || state.matchSize === 4
+              ? state.matchSize
+              : 4,
+          xp,
         } as GameStoreState;
       },
       partialize: (state) => ({
@@ -182,6 +205,7 @@ export const useGameStore = create<GameStoreState>()(
         playerColor: state.playerColor,
         selectedCharacterId: state.selectedCharacterId,
         unlockedCharacterIds: state.unlockedCharacterIds,
+        selectedMapId: state.selectedMapId,
         matchSize: state.matchSize,
         bestPercentage: state.bestPercentage,
         coins: state.coins,

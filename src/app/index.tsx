@@ -1,7 +1,3 @@
-import { useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { router, type Href } from "expo-router";
 import {
   GameModeSection,
   HeroStage,
@@ -9,16 +5,21 @@ import {
   LobbyTopBar,
   TactileButton,
 } from "@/components";
-import { CHARACTERS, getCharacterById } from "@/constants";
+import { CHARACTERS, getCharacterById, getMapById } from "@/constants";
 import { DEFAULT_GAME_CONFIG } from "@/core";
 import { getLevelFromXp, useGameStore } from "@/store";
 import { styles } from "@/styles/lobby.style";
+import { router, type Href } from "expo-router";
+import { useMemo, useState } from "react";
+import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function LobbyScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const unlockedCharacterIds = useGameStore((s) => s.unlockedCharacterIds);
+  const selectedMapId = useGameStore((s) => s.selectedMapId);
   const matchSize = useGameStore((s) => s.matchSize);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const coins = useGameStore((s) => s.coins);
@@ -27,7 +28,6 @@ export default function LobbyScreen() {
   const setPlayerName = useGameStore((s) => s.setPlayerName);
   const setPlayerColor = useGameStore((s) => s.setPlayerColor);
   const setSelectedCharacterId = useGameStore((s) => s.setSelectedCharacterId);
-  const setMatchSize = useGameStore((s) => s.setMatchSize);
   const toggleSound = useGameStore((s) => s.toggleSound);
 
   const [isEditingName, setIsEditingName] = useState(false);
@@ -73,11 +73,17 @@ export default function LobbyScreen() {
     setIsEditingName(false);
   };
 
+  const selectedMap = getMapById(selectedMapId);
+
+  const handleOpenPlaySetup = () => {
+    router.push("/play" as Href);
+  };
+
   const handlePlayNow = () => {
     if (!playerName.trim()) {
       setPlayerName("Player 1");
     }
-    router.push("/game" as Href);
+    router.push("/play" as Href);
   };
 
   const botBadgeLabel = matchSize === 4 ? "⚡ 2v2 Teams" : "⚡ 1v1 vs Bot";
@@ -128,9 +134,10 @@ export default function LobbyScreen() {
 
           <GameModeSection
             playerColor={playerColor}
+            selectedMapName={selectedMap.name}
             matchSize={matchSize}
-            onChangeMatchSize={setMatchSize}
             matchMins={matchMins}
+            onOpenPlaySetup={handleOpenPlaySetup}
             onOpenMultiplayer={handleOpenMultiplayer}
           />
 

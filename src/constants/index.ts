@@ -6,3 +6,5 @@ export {
   getCharacterById,
 } from "./characters";
 export type { CharacterDefinition, CharacterId } from "./characters";
+export { ARENA_MAPS, DEFAULT_MAP_ID, getMapById } from "./maps";
+export type { ArenaMapDefinition, ArenaMapTheme, MapId } from "./maps";

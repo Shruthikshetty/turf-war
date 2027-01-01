@@ -1,4 +1,5 @@
-import type { OwnerId, Vec2 } from "@/types";
+import type { ArenaShape, OwnerId, Vec2 } from "@/types";
+import { isInsideArena } from "./arenaShape";
 
 /**
  * High-resolution continuous territory mask for a circular arena.
@@ -7,6 +8,8 @@ import type { OwnerId, Vec2 } from "@/types";
 export class TerritoryMask {
   public readonly size: number;
   public readonly arenaRadius: number;
+  public readonly arenaShape: ArenaShape;
+  public readonly arenaSeed: number;
   /** 0 = neutral, 1+ = player ownerId */
   public readonly owners: Uint8Array;
   /** 1 if pixel lies inside the playable circle, 0 if outside */
@@ -23,9 +26,16 @@ export class TerritoryMask {
   private readonly compId: Int32Array;
   private readonly queue: Int32Array;
 
-  constructor(size: number, arenaRadius: number) {
+  constructor(
+    size: number,
+    arenaRadius: number,
+    arenaShape: ArenaShape = "circle",
+    arenaSeed = 1,
+  ) {
     this.size = size;
     this.arenaRadius = arenaRadius;
+    this.arenaShape = arenaShape;
+    this.arenaSeed = arenaSeed;
     const total = size * size;
     this.owners = new Uint8Array(total);
     this.insideArena = new Uint8Array(total);
@@ -34,7 +44,6 @@ export class TerritoryMask {
     this.compId = new Int32Array(total);
     this.queue = new Int32Array(total);
 
-    const rSq = arenaRadius * arenaRadius;
     let count = 0;
 
     for (let gy = 0; gy < size; gy += 1) {
@@ -42,7 +51,7 @@ export class TerritoryMask {
       for (let gx = 0; gx < size; gx += 1) {
         const wx = this.maskToWorldCoord(gx);
         const idx = gy * size + gx;
-        if (wx * wx + wy * wy <= rSq) {
+        if (isInsideArena(wx, wy, arenaRadius, arenaShape, arenaSeed)) {
           this.insideArena[idx] = 1;
           count += 1;
         }
