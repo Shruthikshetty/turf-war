@@ -5,6 +5,11 @@ export type OwnerId = number;
 
 export type GameStatus = "idle" | "playing" | "gameover";
 
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
 export interface GridPosition {
   x: number;
   y: number;
@@ -22,11 +27,21 @@ export interface PlayerState {
   trailColor: string;
   isBot: boolean;
   isAlive: boolean;
-  position: GridPosition;
+  /** World-space position on the circular XZ plane (y maps to Z). */
+  position: Vec2;
+  /** Current heading angle in radians (0 = +X right, PI/2 = +Z down). */
+  angle: number;
+  /** Desired heading angle in radians from touch/joystick steering. */
+  targetAngle: number;
+  /** True while player is outside their own territory drawing a trail. */
+  isOutside: boolean;
+  /** Continuous polyline trail points in world space (y maps to Z). */
+  trail: Vec2[];
+  /** Number of territory mask cells owned by this player. */
+  ownedCount: number;
+  /** Legacy compatibility fields kept for existing exports. */
   direction: Direction;
   nextDirection: Direction;
-  trail: GridPosition[];
-  ownedCount: number;
 }
 
 export interface LeaderboardEntry {
@@ -41,11 +56,25 @@ export interface LeaderboardEntry {
 }
 
 export interface GameConfig {
+  /** Radius of the circular arena in world units. */
+  arenaRadius: number;
+  /** Radius of each player's starting circular base. */
+  spawnRadius: number;
+  /** Resolution of the continuous territory mask texture (NxN). */
+  maskSize: number;
+  /** Continuous movement speed in world units per second. */
+  moveSpeed: number;
+  /** Maximum turning speed in radians per second. */
+  turnSpeed: number;
+  /** Minimum distance between consecutive trail polyline vertices. */
+  trailStep: number;
+  /** Number of AI bot opponents (0 = solo sandbox). */
+  botCount: number;
+  neutralColor: string;
+  /** Kept for compatibility with existing configs. */
   gridSize: number;
   spawnSize: number;
-  botCount: number;
   tickRateMs: number;
-  neutralColor: string;
   botTurnBackMinTrail: number;
   botTurnBackMaxTrail: number;
 }

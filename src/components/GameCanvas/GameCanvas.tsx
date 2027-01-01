@@ -1,6 +1,232 @@
-import { View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { PanResponder, View } from "react-native";
+import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
+import type { GameEngine } from "@/core";
+import {
+  createArenaRenderer,
+  createCameraRig,
+  createGameScene,
+  createPlayerModel,
+} from "@/graphics";
+import type { GameSnapshot, OwnerId } from "@/types";
 import { styles } from "./GameCanvas.style";
 
-export function GameCanvas() {
-  return <View style={styles.container} />;
+interface GameCanvasProps {
+  engineRef: MutableRefObject<GameEngine>;
+  resetSignal: number;
+  onAngleChange: (angleRad: number) => void;
+  onSnapshot: (snapshot: GameSnapshot) => void;
+}
+
+const DEAD_ZONE_PX = 8;
+const MAX_JOYSTICK_RADIUS = 56;
+
+export function GameCanvas({
+  engineRef,
+  resetSignal,
+  onAngleChange,
+  onSnapshot,
+}: GameCanvasProps) {
+  const frameIdRef = useRef<number | null>(null);
+  const lastFrameTimeRef = useRef<number>(0);
+  const mountedRef = useRef(true);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const onAngleChangeRef = useRef(onAngleChange);
+  const originRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    onAngleChangeRef.current = onAngleChange;
+  }, [onAngleChange]);
+
+  useEffect(() => {
+    lastFrameTimeRef.current = 0;
+    engineRef.current.gridDirty = true;
+  }, [engineRef, resetSignal]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (frameIdRef.current !== null) {
+        cancelAnimationFrame(frameIdRef.current);
+        frameIdRef.current = null;
+      }
+      cleanupRef.current?.();
+      cleanupRef.current = null;
+    };
+  }, []);
+
+  // Invisible floating joystick rendered on top of GLView so touches are never
+  // swallowed by the native OpenGL surface or stuck in a UI-thread worklet.
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderGrant: (evt) => {
+          originRef.current = {
+            x: evt.nativeEvent.pageX,
+            y: evt.nativeEvent.pageY,
+          };
+        },
+        onPanResponderMove: (evt) => {
+          const origin = originRef.current;
+          if (!origin) {
+            return;
+          }
+          const px = evt.nativeEvent.pageX;
+          const py = evt.nativeEvent.pageY;
+          const dx = px - origin.x;
+          const dy = py - origin.y;
+          const dist = Math.hypot(dx, dy);
+
+          if (dist < DEAD_ZONE_PX) {
+            return;
+          }
+
+          onAngleChangeRef.current(Math.atan2(dy, dx));
+
+          // Gently pull the invisible anchor along when dragged past MAX_JOYSTICK_RADIUS
+          // so changing direction quickly feels crisp like Paper.io 2.
+          if (dist > MAX_JOYSTICK_RADIUS) {
+            const pull = dist - MAX_JOYSTICK_RADIUS;
+            origin.x += (dx / dist) * pull;
+            origin.y += (dy / dist) * pull;
+          }
+        },
+        onPanResponderRelease: () => {
+          originRef.current = null;
+        },
+        onPanResponderTerminate: () => {
+          originRef.current = null;
+        },
+      }),
+    []
+  );
+
+  const handleContextCreate = useCallback(
+    (gl: ExpoWebGLRenderingContext) => {
+      const engine = engineRef.current;
+      const sceneCtx = createGameScene(gl, engine.config.arenaRadius);
+      const cameraRig = createCameraRig(sceneCtx.width, sceneCtx.height);
+      const arenaRenderer = createArenaRenderer(
+        engine.config.arenaRadius,
+        engine.config.maskSize
+      );
+      const localPlayer = engine.getLocalPlayer();
+      const playerModel = createPlayerModel(localPlayer?.color ?? "#38BDF8");
+
+      sceneCtx.scene.add(arenaRenderer.group);
+      sceneCtx.scene.add(playerModel.group);
+
+      const ownerColors = new Map<
+        OwnerId,
+        { territory: string; trail: string }
+      >();
+
+      const syncColors = () => {
+        ownerColors.clear();
+        for (let i = 0; i < engine.players.length; i += 1) {
+          const p = engine.players[i];
+          ownerColors.set(p.id, {
+            territory: p.color,
+            trail: p.trailColor,
+          });
+        }
+      };
+
+      syncColors();
+      arenaRenderer.syncTexture(engine.mask, ownerColors);
+      engine.gridDirty = false;
+
+      if (localPlayer) {
+        playerModel.setPoseAngle(
+          localPlayer.position.x,
+          localPlayer.position.y,
+          localPlayer.angle,
+          0,
+          true
+        );
+        cameraRig.follow(localPlayer.position.x, localPlayer.position.y, true);
+      }
+
+      onSnapshot(engine.getSnapshot());
+
+      cleanupRef.current = () => {
+        arenaRenderer.dispose();
+        playerModel.dispose();
+        sceneCtx.dispose();
+      };
+
+      const renderLoop = () => {
+        if (!mountedRef.current) {
+          return;
+        }
+
+        const now = Date.now();
+        const rawDt =
+          lastFrameTimeRef.current > 0
+            ? (now - lastFrameTimeRef.current) / 1000
+            : 1 / 60;
+        lastFrameTimeRef.current = now;
+        const dtSec = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+        const snapshotDirty = engine.update(dtSec);
+
+        if (engine.gridDirty) {
+          syncColors();
+          arenaRenderer.syncTexture(engine.mask, ownerColors);
+          engine.gridDirty = false;
+        }
+
+        if (snapshotDirty) {
+          onSnapshot(engine.getSnapshot());
+        }
+
+        const activeLocal = engine.getLocalPlayer();
+        if (activeLocal) {
+          const timeSec = now * 0.001;
+          playerModel.group.visible = activeLocal.isAlive;
+          playerModel.setColor(activeLocal.color);
+          playerModel.setPoseAngle(
+            activeLocal.position.x,
+            activeLocal.position.y,
+            activeLocal.angle,
+            timeSec
+          );
+
+          arenaRenderer.updateTrail(
+            activeLocal.trail,
+            activeLocal.isOutside ? activeLocal.position : null,
+            activeLocal.trailColor,
+            activeLocal.isAlive && activeLocal.isOutside
+          );
+
+          cameraRig.follow(activeLocal.position.x, activeLocal.position.y);
+        }
+
+        sceneCtx.renderer.render(sceneCtx.scene, cameraRig.camera);
+        gl.endFrameEXP();
+
+        frameIdRef.current = requestAnimationFrame(renderLoop);
+      };
+
+      frameIdRef.current = requestAnimationFrame(renderLoop);
+    },
+    [engineRef, onSnapshot]
+  );
+
+  return (
+    <View style={styles.container}>
+      <GLView
+        style={styles.glView}
+        onContextCreate={handleContextCreate}
+      />
+      <View
+        style={styles.touchLayer}
+        {...panResponder.panHandlers}
+      />
+    </View>
+  );
 }

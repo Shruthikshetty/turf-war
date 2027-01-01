@@ -1,5 +1,4 @@
 import type {
-  CellState,
   Direction,
   GameConfig,
   GameSnapshot,
@@ -7,86 +6,304 @@ import type {
   LeaderboardEntry,
   OwnerId,
   PlayerState,
+  Vec2,
 } from "@/types";
 import { DEFAULT_GAME_CONFIG, PLAYER_PALETTES } from "./config";
-import { createGrid, claimSpawnCluster } from "./grid";
-import { isValidTurn } from "./collision";
+import { TerritoryMask, segmentsIntersect } from "./territory";
+
+const DIRECTION_ANGLES: Record<Direction, number> = {
+  right: 0,
+  down: Math.PI / 2,
+  left: Math.PI,
+  up: -Math.PI / 2,
+};
+
+export interface PlayerCustomization {
+  name?: string;
+  color?: string;
+  trailColor?: string;
+}
+
+function normalizeAngle(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function angleToDirection(angle: number): Direction {
+  const a = normalizeAngle(angle);
+  if (a >= -Math.PI / 4 && a < Math.PI / 4) return "right";
+  if (a >= Math.PI / 4 && a < (3 * Math.PI) / 4) return "down";
+  if (a >= (-3 * Math.PI) / 4 && a < -Math.PI / 4) return "up";
+  return "left";
+}
 
 /**
- * Headless, zero-React game engine for Turf War.
- * Owns the grid matrix, player/bot states, ticks, and snapshot generation.
+ * Headless, continuous Paper.io-style game engine on a circular arena.
+ * Zero React dependencies — driven directly by requestAnimationFrame delta time.
  */
 export class GameEngine {
   public readonly config: GameConfig;
-  public grid: CellState[][] = [];
+  public readonly mask: TerritoryMask;
   public players: PlayerState[] = [];
   public status: GameStatus = "idle";
+  public gridDirty = true;
 
-  constructor(config: Partial<GameConfig> = {}) {
+  private localCustomization: PlayerCustomization = {};
+  private lastMaskVersion = 0;
+
+  constructor(
+    config: Partial<GameConfig> = {},
+    localCustomization: PlayerCustomization = {}
+  ) {
     this.config = { ...DEFAULT_GAME_CONFIG, ...config };
+    this.mask = new TerritoryMask(this.config.maskSize, this.config.arenaRadius);
+    this.localCustomization = localCustomization;
     this.reset();
   }
 
+  public setLocalCustomization(customization: PlayerCustomization): void {
+    this.localCustomization = customization;
+    const local = this.players.find((p) => !p.isBot);
+    if (local) {
+      if (customization.name) {
+        local.name = customization.name;
+      }
+      if (customization.color) {
+        local.color = customization.color;
+        local.trailColor = customization.trailColor ?? customization.color;
+      }
+    }
+    this.gridDirty = true;
+  }
+
   public reset(): void {
-    const { gridSize, spawnSize, botCount } = this.config;
-    this.grid = createGrid(gridSize);
+    const { spawnRadius, botCount } = this.config;
+    this.mask.clear();
     this.players = [];
     this.status = "playing";
 
-    const spawnPoints = [
-      { x: Math.floor(gridSize * 0.25), y: Math.floor(gridSize * 0.25) },
-      { x: Math.floor(gridSize * 0.75), y: Math.floor(gridSize * 0.25) },
-      { x: Math.floor(gridSize * 0.25), y: Math.floor(gridSize * 0.75) },
-      { x: Math.floor(gridSize * 0.75), y: Math.floor(gridSize * 0.75) },
+    const spawnPoints: Vec2[] = [
+      { x: 0, y: 0 },
+      { x: this.config.arenaRadius * 0.5, y: -this.config.arenaRadius * 0.35 },
+      { x: -this.config.arenaRadius * 0.5, y: this.config.arenaRadius * 0.35 },
+      { x: this.config.arenaRadius * 0.45, y: this.config.arenaRadius * 0.4 },
     ];
 
     const totalPlayers = Math.min(1 + botCount, PLAYER_PALETTES.length);
     for (let i = 0; i < totalPlayers; i += 1) {
       const palette = PLAYER_PALETTES[i];
       const spawn = spawnPoints[i];
-      const ownedCount = claimSpawnCluster(
-        this.grid,
-        spawn,
-        spawnSize,
+      const ownedCount = this.mask.claimCircle(
+        spawn.x,
+        spawn.y,
+        spawnRadius,
         palette.id
       );
 
+      const isLocal = i === 0;
+      const color =
+        isLocal && this.localCustomization.color
+          ? this.localCustomization.color
+          : palette.color;
+      const trailColor =
+        isLocal && this.localCustomization.trailColor
+          ? this.localCustomization.trailColor
+          : isLocal && this.localCustomization.color
+            ? this.localCustomization.color
+            : palette.trailColor;
+      const name =
+        isLocal && this.localCustomization.name
+          ? this.localCustomization.name
+          : palette.name;
+
       this.players.push({
         id: palette.id,
-        name: palette.name,
-        color: palette.color,
-        trailColor: palette.trailColor,
-        isBot: i > 0,
+        name,
+        color,
+        trailColor,
+        isBot: !isLocal,
         isAlive: true,
-        position: { ...spawn },
-        direction: "right",
-        nextDirection: "right",
+        position: { x: spawn.x, y: spawn.y },
+        angle: 0,
+        targetAngle: 0,
+        isOutside: false,
         trail: [],
         ownedCount,
+        direction: "right",
+        nextDirection: "right",
       });
     }
+
+    this.lastMaskVersion = this.mask.version;
+    this.gridDirty = true;
   }
 
-  public setDirection(playerId: OwnerId, direction: Direction): void {
+  public getLocalPlayer(): PlayerState | undefined {
+    return this.players.find((p) => !p.isBot);
+  }
+
+  /**
+   * Smooth 360-degree steering in radians (0 = +X right, PI/2 = +Z down).
+   */
+  public setTargetAngle(playerId: OwnerId, angleRad: number): void {
     const player = this.players.find((p) => p.id === playerId);
     if (!player || !player.isAlive) {
       return;
     }
-    if (isValidTurn(player.direction, direction)) {
-      player.nextDirection = direction;
-    }
+    player.targetAngle = normalizeAngle(angleRad);
+    player.nextDirection = angleToDirection(player.targetAngle);
   }
 
-  public tick(): void {
+  /**
+   * Optional 4-way helper mapped onto targetAngle.
+   */
+  public setDirection(playerId: OwnerId, direction: Direction): void {
+    this.setTargetAngle(playerId, DIRECTION_ANGLES[direction]);
+  }
+
+  /**
+   * Advances continuous simulation by `dtSec` seconds.
+   * Returns true if territory ownership or alive status changed (HUD should refresh).
+   */
+  public update(dtSec: number): boolean {
     if (this.status !== "playing") {
-      return;
+      return false;
     }
-    // TODO: Advance bots, move players, update trails, capture & resolve collisions.
+
+    const dt = Math.min(Math.max(dtSec, 0), 0.05);
+    const { arenaRadius, moveSpeed, turnSpeed, trailStep } = this.config;
+    const maxRadius = arenaRadius - 0.55;
+    let snapshotDirty = false;
+
+    for (let i = 0; i < this.players.length; i += 1) {
+      const player = this.players[i];
+      if (!player.isAlive) {
+        continue;
+      }
+
+      // 1. Smoothly steer current heading toward targetAngle
+      const angleDiff = normalizeAngle(player.targetAngle - player.angle);
+      const maxTurn = turnSpeed * dt;
+      if (Math.abs(angleDiff) <= maxTurn) {
+        player.angle = player.targetAngle;
+      } else {
+        player.angle = normalizeAngle(
+          player.angle + Math.sign(angleDiff) * maxTurn
+        );
+      }
+      player.direction = angleToDirection(player.angle);
+
+      // 2. Move continuously forward
+      const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
+      let nextX = prevPos.x + Math.cos(player.angle) * moveSpeed * dt;
+      let nextY = prevPos.y + Math.sin(player.angle) * moveSpeed * dt;
+
+      // 3. Smoothly clamp/slide along the circular arena boundary
+      const dist = Math.hypot(nextX, nextY);
+      if (dist > maxRadius) {
+        const scale = maxRadius / dist;
+        nextX *= scale;
+        nextY *= scale;
+      }
+
+      const nextPos: Vec2 = { x: nextX, y: nextY };
+
+      // 4. Self-trail collision check while outside territory
+      // Skip the most recent few segments so tight curves never falsely trigger death.
+      if (player.isOutside && player.trail.length >= 10) {
+        const checkLimit = player.trail.length - 8;
+        let hitSelf = false;
+        for (let s = 0; s < checkLimit; s += 1) {
+          if (
+            segmentsIntersect(
+              prevPos,
+              nextPos,
+              player.trail[s],
+              player.trail[s + 1]
+            )
+          ) {
+            hitSelf = true;
+            break;
+          }
+        }
+        if (hitSelf) {
+          this.eliminatePlayer(player);
+          snapshotDirty = true;
+          continue;
+        }
+      }
+
+      player.position.x = nextX;
+      player.position.y = nextY;
+
+      // 5. Check territory ownership at the player's new position
+      const ownerHere = this.mask.getOwnerAt(nextX, nextY);
+      const insideOwn = ownerHere === player.id;
+
+      if (insideOwn) {
+        if (player.isOutside && player.trail.length > 0) {
+          // Close the loop at the exact re-entry point and capture enclosed area!
+          player.trail.push({ x: nextX, y: nextY });
+          player.ownedCount = this.mask.captureLoop(player.id, player.trail);
+          player.trail = [];
+          player.isOutside = false;
+          this.gridDirty = true;
+          snapshotDirty = true;
+        }
+      } else {
+        if (!player.isOutside) {
+          // Just exited territory: anchor the trail right at the exit point
+          player.isOutside = true;
+          player.trail = [
+            { x: prevPos.x, y: prevPos.y },
+            { x: nextX, y: nextY },
+          ];
+        } else {
+          const last = player.trail[player.trail.length - 1];
+          const segDist = Math.hypot(nextX - last.x, nextY - last.y);
+          if (segDist >= trailStep) {
+            player.trail.push({ x: nextX, y: nextY });
+          }
+        }
+      }
+    }
+
+    if (this.mask.version !== this.lastMaskVersion) {
+      this.lastMaskVersion = this.mask.version;
+      this.gridDirty = true;
+      snapshotDirty = true;
+    }
+
+    return snapshotDirty;
+  }
+
+  /**
+   * Kept for compatibility; delegates to `update`.
+   */
+  public tick(): boolean {
+    return this.update(0.016);
+  }
+
+  private eliminatePlayer(player: PlayerState): void {
+    player.isAlive = false;
+    player.isOutside = false;
+    player.trail = [];
+    player.ownedCount = 0;
+    this.mask.clearOwner(player.id);
+    this.gridDirty = true;
+
+    if (!player.isBot) {
+      this.status = "gameover";
+    }
   }
 
   public getSnapshot(): GameSnapshot {
-    const totalCells = this.config.gridSize * this.config.gridSize;
-    const sorted = [...this.players].sort((a, b) => b.ownedCount - a.ownedCount);
+    const totalCells = Math.max(1, this.mask.totalArenaCells);
+    const sorted = [...this.players].sort(
+      (a, b) => b.ownedCount - a.ownedCount
+    );
 
     const leaderboard: LeaderboardEntry[] = sorted.map((player, index) => ({
       id: player.id,

@@ -8,4 +8,5 @@ export type {
   LeaderboardEntry,
   OwnerId,
   PlayerState,
+  Vec2,
 } from "./game";
