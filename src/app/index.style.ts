@@ -645,7 +645,7 @@ export const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
 
-  /* Tactile Clash-Royale PLAY NOW */
+  /* Tactile PLAY NOW */
   footer: {
     alignItems: "center",
     marginTop: hp(0.4),

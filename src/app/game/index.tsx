@@ -6,9 +6,9 @@ import { DEFAULT_GAME_CONFIG, GameEngine } from "@/core";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { useGameStore } from "@/store";
 import type { GameSnapshot } from "@/types";
-import { styles } from "./GameScreen.style";
+import { styles } from "./index.style";
 
-export function GameScreen() {
+export default function GameScreen() {
   const params = useLocalSearchParams<{ mode?: string }>();
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
