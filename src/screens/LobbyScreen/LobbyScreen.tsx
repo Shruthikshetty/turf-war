@@ -509,12 +509,19 @@ export function LobbyScreen() {
               </View>
             </View>
 
-            <View style={styles.onlineBanner}>
-              <Text style={styles.onlineLockIcon}>🔒</Text>
+            <Pressable
+              onPress={() => router.push("/multiplayer" as Href)}
+              accessibilityLabel="Open local hotspot multiplayer"
+              style={({ pressed }) => [
+                styles.onlineBanner,
+                pressed && { opacity: 0.78 },
+              ]}
+            >
+              <Text style={styles.onlineLockIcon}>📡</Text>
               <Text style={styles.onlineBannerText}>
-                2P / 3P Online — Coming Soon
+                Local Hotspot (UDP) — Host or Join ›
               </Text>
-            </View>
+            </Pressable>
           </View>
 
           {/* Clash-Royale Tactile PLAY NOW Button */}
