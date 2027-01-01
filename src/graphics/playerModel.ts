@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { Asset } from "expo-asset";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Direction } from "@/types";
-import playerHeroAsset from "../../assets/models/player_hero.glb";
-import chickenHeroAsset from "../../assets/models/hero.glb";
+import playerHeroAsset from "../../assets/models/cube-player.glb";
+import chickenHeroAsset from "../../assets/models/cube-chicken.glb";
 
 export interface PlayerModelHandle {
   group: THREE.Group;
@@ -260,7 +260,7 @@ export function createPlayerModel(
 }
 
 /**
- * Creates the AI bot avatar loaded from `assets/models/hero.glb` (chicken hero).
+ * Creates the AI bot avatar loaded from `assets/models/cube-chicken.glb`.
  */
 export function createBotModel(initialColor: string): PlayerModelHandle {
   return createPlayerModel(initialColor, chickenHeroAsset);
