@@ -210,27 +210,27 @@ export class GameEngine {
   }
 
   private ensureDistinctBotColors(): void {
-    const used = new Set<string>();
     const local = this.players.find((p) => !p.isBot);
-    if (local) {
-      used.add(local.color.toUpperCase());
-    }
+    const team1Color = local?.color ?? PLAYER_PALETTES[0].color;
+    const team1TrailColor = local?.trailColor ?? team1Color;
+
+    const enemyPalette =
+      PLAYER_PALETTES.find(
+        (pal) => pal.color.toUpperCase() !== team1Color.toUpperCase(),
+      ) ?? PLAYER_PALETTES[1];
 
     for (let i = 0; i < this.players.length; i += 1) {
       const p = this.players[i];
       if (!p.isBot) {
         continue;
       }
-      if (!used.has(p.color.toUpperCase())) {
-        used.add(p.color.toUpperCase());
-        continue;
+      if (p.teamId === 1) {
+        p.color = team1Color;
+        p.trailColor = team1TrailColor;
+      } else {
+        p.color = enemyPalette.color;
+        p.trailColor = enemyPalette.trailColor;
       }
-      const fallbackPalette =
-        PLAYER_PALETTES.find((pal) => !used.has(pal.color.toUpperCase())) ??
-        PLAYER_PALETTES[1];
-      p.color = fallbackPalette.color;
-      p.trailColor = fallbackPalette.trailColor;
-      used.add(p.color.toUpperCase());
     }
   }
 
@@ -319,6 +319,18 @@ export class GameEngine {
     const isTeamMode = totalPlayers >= 4;
     const enemyNames = BOT_NAMES.slice(1);
 
+    // Always use exactly 2 team colors on the map (You + Ally vs Enemies)
+    const team1Color =
+      this.localCustomization.color ?? PLAYER_PALETTES[0].color;
+    const team1TrailColor =
+      this.localCustomization.trailColor ??
+      this.localCustomization.color ??
+      PLAYER_PALETTES[0].trailColor;
+    const enemyPalette =
+      PLAYER_PALETTES.find(
+        (pal) => pal.color.toUpperCase() !== team1Color.toUpperCase(),
+      ) ?? PLAYER_PALETTES[1];
+
     for (let i = 0; i < totalPlayers; i += 1) {
       const palette = PLAYER_PALETTES[i];
       const spawn = spawnPoints[i];
@@ -335,16 +347,9 @@ export class GameEngine {
       const teamId: TeamId = isLocal || isAllyBot ? 1 : 2;
       const startAngle = Math.atan2(-spawn.y, -spawn.x);
 
-      const color =
-        isLocal && this.localCustomization.color
-          ? this.localCustomization.color
-          : palette.color;
+      const color = teamId === 1 ? team1Color : enemyPalette.color;
       const trailColor =
-        isLocal && this.localCustomization.trailColor
-          ? this.localCustomization.trailColor
-          : isLocal && this.localCustomization.color
-            ? this.localCustomization.color
-            : palette.trailColor;
+        teamId === 1 ? team1TrailColor : enemyPalette.trailColor;
       const botName = isAllyBot
         ? BOT_NAMES[0]
         : enemyNames[(i - 1) % enemyNames.length];
