@@ -24,4 +24,9 @@ export {
 } from "./arenaShape";
 export { TerritoryMask, segmentsIntersect } from "./territory";
 export { GameEngine, didLocalPlayerWin } from "./engine";
-export type { HumanPlayerSpec, RemotePlayerSnapshot } from "./engine";
+export type {
+  HumanPlayerSpec,
+  RemotePickupSnapshot,
+  RemotePlayerEffect,
+  RemotePlayerSnapshot,
+} from "./engine";

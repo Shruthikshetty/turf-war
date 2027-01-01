@@ -90,6 +90,20 @@ export interface HumanPlayerSpec {
   isBot?: boolean;
 }
 
+export interface RemotePlayerEffect {
+  type: PowerUpType;
+  remainingSec: number;
+}
+
+export interface RemotePickupSnapshot {
+  id: number;
+  type: PowerUpType;
+  x: number;
+  y: number;
+  ageSec: number;
+  lifetimeSec: number;
+}
+
 export interface RemotePlayerSnapshot {
   id: OwnerId;
   x: number;
@@ -100,6 +114,8 @@ export interface RemotePlayerSnapshot {
   ownedCount: number;
   kills?: number;
   trail?: Vec2[];
+  effects?: RemotePlayerEffect[];
+  frozenSec?: number;
 }
 
 function round2(n: number): number {
@@ -281,6 +297,25 @@ export class GameEngine {
 
   public isPlayerFrozen(playerId: OwnerId): boolean {
     return (this.frozenUntil.get(playerId) ?? 0) > this.elapsedSec;
+  }
+
+  public getFrozenRemainingSec(playerId: OwnerId): number {
+    const remaining = (this.frozenUntil.get(playerId) ?? 0) - this.elapsedSec;
+    return remaining > 0 ? round2(remaining) : 0;
+  }
+
+  public getPlayerEffects(playerId: OwnerId): RemotePlayerEffect[] {
+    const map = this.activeEffects.get(playerId);
+    if (!map || map.size === 0) {
+      return [];
+    }
+    const out: RemotePlayerEffect[] = [];
+    map.forEach((remainingSec, type) => {
+      if (remainingSec > 0) {
+        out.push({ type, remainingSec: round2(remainingSec) });
+      }
+    });
+    return out;
   }
 
   public getSpeedBoostLevel(playerId: OwnerId): 0 | 1 | 2 {
@@ -620,6 +655,7 @@ export class GameEngine {
     timeRemainingSec: number,
     status: GameStatus,
     remotePlayers: RemotePlayerSnapshot[],
+    remotePickups?: RemotePickupSnapshot[],
   ): boolean {
     const prevSecond = Math.ceil(this.timeRemainingSec);
     const nextSecond = Math.ceil(timeRemainingSec);
@@ -627,6 +663,16 @@ export class GameEngine {
 
     this.timeRemainingSec = timeRemainingSec;
     this.status = status;
+
+    if (remotePickups !== undefined) {
+      this.pickups = remotePickups.map((pk) => ({
+        id: pk.id,
+        type: pk.type,
+        position: { x: pk.x, y: pk.y },
+        ageSec: pk.ageSec,
+        lifetimeSec: pk.lifetimeSec,
+      }));
+    }
 
     const killGainers: PlayerState[] = [];
     const eliminated: { player: PlayerState; position: Vec2 }[] = [];
@@ -667,6 +713,74 @@ export class GameEngine {
         player.trail = rp.trail;
       } else if (!rp.isOutside) {
         player.trail = [];
+      }
+
+      if (rp.effects !== undefined) {
+        const prevMap = this.activeEffects.get(player.id);
+        const prevShieldRemaining = prevMap?.get("shield") ?? 0;
+        const nextMap = new Map<PowerUpType, number>();
+
+        for (let e = 0; e < rp.effects.length; e += 1) {
+          const eff = rp.effects[e];
+          if (eff.remainingSec <= 0) {
+            continue;
+          }
+          nextMap.set(eff.type, eff.remainingSec);
+          const prevRem = prevMap?.get(eff.type) ?? 0;
+          if (prevRem <= 0) {
+            this.pendingEvents.push({
+              type: "powerup_pickup",
+              playerId: player.id,
+              powerUpType: eff.type,
+              position: { x: rp.x, y: rp.y },
+              color: player.color,
+              isLocal: player.id === this.localPlayerId,
+            });
+            if (player.id === this.localPlayerId) {
+              dirty = true;
+            }
+          } else if (
+            player.id === this.localPlayerId &&
+            Math.ceil(prevRem) !== Math.ceil(eff.remainingSec)
+          ) {
+            dirty = true;
+          }
+        }
+
+        // Distinguish a shield shattering (lost early while alive) from natural expiry
+        if (
+          wasAlive &&
+          rp.isAlive &&
+          prevShieldRemaining > 1.2 &&
+          !nextMap.has("shield")
+        ) {
+          this.pendingEvents.push({
+            type: "shield_break",
+            playerId: player.id,
+            position: { x: rp.x, y: rp.y },
+            isLocal: player.id === this.localPlayerId,
+          });
+          if (player.id === this.localPlayerId) {
+            dirty = true;
+          }
+        }
+
+        if (nextMap.size > 0) {
+          this.activeEffects.set(player.id, nextMap);
+        } else if (prevMap && prevMap.size > 0) {
+          this.activeEffects.delete(player.id);
+          if (player.id === this.localPlayerId) {
+            dirty = true;
+          }
+        }
+      }
+
+      if (rp.frozenSec !== undefined) {
+        if (rp.frozenSec > 0) {
+          this.frozenUntil.set(player.id, this.elapsedSec + rp.frozenSec);
+        } else {
+          this.frozenUntil.delete(player.id);
+        }
       }
 
       if (wasAlive && !rp.isAlive) {

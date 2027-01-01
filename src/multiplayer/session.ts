@@ -8,6 +8,7 @@ import {
   type NetMessage,
   type NetworkPlayerInfo,
   type NetworkPlayerState,
+  type NetworkPowerUpPickup,
 } from "./protocol";
 import type {
   ClientTransport,
@@ -37,6 +38,7 @@ type StateListener = (payload: {
   timeRemainingSec: number;
   status: GameStatus;
   players: NetworkPlayerState[];
+  pickups?: NetworkPowerUpPickup[];
 }) => void;
 type CaptureListener = (playerId: OwnerId, points: [number, number][]) => void;
 type InputListener = (playerId: OwnerId, angle: number) => void;
@@ -419,6 +421,7 @@ export class MultiplayerSession {
     status: GameStatus,
     players: NetworkPlayerState[],
     force = false,
+    pickups?: NetworkPowerUpPickup[],
   ): void {
     if (this.role !== "host" || !this.hostTransport) {
       return;
@@ -437,6 +440,7 @@ export class MultiplayerSession {
         timeRemainingSec,
         status,
         players,
+        ...(pickups !== undefined ? { pickups } : {}),
       },
       false,
     );
@@ -698,6 +702,7 @@ export class MultiplayerSession {
           timeRemainingSec: msg.timeRemainingSec,
           status: msg.status,
           players: msg.players,
+          pickups: msg.pickups,
         }),
       );
       return;

@@ -225,6 +225,7 @@ export default function GameScreen() {
           ...p,
           trail: p.trail ? unpackTrail(p.trail) : undefined,
         })),
+        payload.pickups,
       );
       if (dirty) {
         handleSnapshot(engine.getSnapshot());
@@ -261,8 +262,18 @@ export default function GameScreen() {
           ownedCount: p.ownedCount,
           kills: p.kills,
           trail: p.isOutside ? packTrail(p.trail, 70) : undefined,
+          effects: engine.getPlayerEffects(p.id),
+          frozenSec: engine.getFrozenRemainingSec(p.id),
         })),
         engine.status === "gameover",
+        engine.pickups.map((pk) => ({
+          id: pk.id,
+          type: pk.type,
+          x: Math.round(pk.position.x * 100) / 100,
+          y: Math.round(pk.position.y * 100) / 100,
+          ageSec: Math.round(pk.ageSec * 100) / 100,
+          lifetimeSec: pk.lifetimeSec,
+        })),
       );
     },
     [isHost],
