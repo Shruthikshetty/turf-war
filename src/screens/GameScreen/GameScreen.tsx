@@ -22,10 +22,9 @@ export function GameScreen() {
   const isHost = isMultiplayer && multiplayerSession.role === "host";
   const isClient = isMultiplayer && multiplayerSession.role === "client";
 
-  const engineRef = useRef<GameEngine | null>(null);
-  if (engineRef.current === null) {
+  const [engine] = useState<GameEngine>(() => {
     if (isMultiplayer && multiplayerSession.players.length > 0) {
-      engineRef.current = new GameEngine(
+      return new GameEngine(
         { botCount: 0 },
         { name: playerName, color: playerColor },
         {
@@ -38,13 +37,13 @@ export function GameScreen() {
           localPlayerId: multiplayerSession.localPlayerId,
         }
       );
-    } else {
-      engineRef.current = new GameEngine(
-        { botCount: DEFAULT_GAME_CONFIG.botCount },
-        { name: playerName, color: playerColor }
-      );
     }
-  }
+    return new GameEngine(
+      { botCount: DEFAULT_GAME_CONFIG.botCount },
+      { name: playerName, color: playerColor }
+    );
+  });
+  const engineRef = useRef<GameEngine>(engine);
 
   const [resetSignal, setResetSignal] = useState(0);
 
@@ -129,7 +128,7 @@ export function GameScreen() {
       unsubCapture();
       unsubLeave();
     };
-  }, [isHost, isMultiplayer, setSnapshot]);
+  }, [isClient, isHost, isMultiplayer, setSnapshot]);
 
   const handleHostTick = useCallback(
     (engine: GameEngine) => {

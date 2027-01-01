@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { PanResponder, View } from "react-native";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { getCharacterById, type CharacterId } from "@/constants";
@@ -79,52 +79,55 @@ export function GameCanvas({
 
   // Invisible floating joystick rendered on top of GLView so touches are never
   // swallowed by the native OpenGL surface or stuck in a UI-thread worklet.
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: (evt) => {
-          originRef.current = {
-            x: evt.nativeEvent.pageX,
-            y: evt.nativeEvent.pageY,
-          };
-        },
-        onPanResponderMove: (evt) => {
-          const origin = originRef.current;
-          if (!origin) {
-            return;
-          }
-          const px = evt.nativeEvent.pageX;
-          const py = evt.nativeEvent.pageY;
-          const dx = px - origin.x;
-          const dy = py - origin.y;
-          const dist = Math.hypot(dx, dy);
+  const [panHandlers, setPanHandlers] = useState<
+    ReturnType<typeof PanResponder.create>["panHandlers"] | null
+  >(null);
 
-          if (dist < DEAD_ZONE_PX) {
-            return;
-          }
+  useEffect(() => {
+    const responder = PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (evt) => {
+        originRef.current = {
+          x: evt.nativeEvent.pageX,
+          y: evt.nativeEvent.pageY,
+        };
+      },
+      onPanResponderMove: (evt) => {
+        const origin = originRef.current;
+        if (!origin) {
+          return;
+        }
+        const px = evt.nativeEvent.pageX;
+        const py = evt.nativeEvent.pageY;
+        const dx = px - origin.x;
+        const dy = py - origin.y;
+        const dist = Math.hypot(dx, dy);
 
-          onAngleChangeRef.current(Math.atan2(dy, dx));
+        if (dist < DEAD_ZONE_PX) {
+          return;
+        }
 
-          // Gently pull the invisible anchor along when dragged past MAX_JOYSTICK_RADIUS
-          // so changing direction quickly feels crisp and responsive.
-          if (dist > MAX_JOYSTICK_RADIUS) {
-            const pull = dist - MAX_JOYSTICK_RADIUS;
-            origin.x += (dx / dist) * pull;
-            origin.y += (dy / dist) * pull;
-          }
-        },
-        onPanResponderRelease: () => {
-          originRef.current = null;
-        },
-        onPanResponderTerminate: () => {
-          originRef.current = null;
-        },
-      }),
-    []
-  );
+        onAngleChangeRef.current(Math.atan2(dy, dx));
+
+        // Gently pull the invisible anchor along when dragged past MAX_JOYSTICK_RADIUS
+        // so changing direction quickly feels crisp and responsive.
+        if (dist > MAX_JOYSTICK_RADIUS) {
+          const pull = dist - MAX_JOYSTICK_RADIUS;
+          origin.x += (dx / dist) * pull;
+          origin.y += (dy / dist) * pull;
+        }
+      },
+      onPanResponderRelease: () => {
+        originRef.current = null;
+      },
+      onPanResponderTerminate: () => {
+        originRef.current = null;
+      },
+    });
+    setPanHandlers(responder.panHandlers);
+  }, []);
 
   const handleContextCreate = useCallback(
     (gl: ExpoWebGLRenderingContext) => {
@@ -275,7 +278,7 @@ export function GameCanvas({
       />
       <View
         style={styles.touchLayer}
-        {...panResponder.panHandlers}
+        {...(panHandlers ?? {})}
       />
     </View>
   );

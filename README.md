@@ -1,72 +1,86 @@
 # Turf War (`TURF.IO`)
 
-A 3D real-time territory capture game built with React Native, Expo, TypeScript (strict mode), and Three.js via `expo-gl` — featuring Solo vs Bot and local hotspot UDP multiplayer.
+A 3D real-time territory capture game built with React Native, Expo, TypeScript, and Three.js via `expo-gl` — featuring Solo vs Bot and local LAN/hotspot UDP multiplayer.
+
+## Features
+
+- **Circular 3D arena** rendered with Three.js (`expo-gl`), custom GLSL floor shaders, textured territories, and 3D trail ribbons
+- **Continuous steering** via an invisible floating touch joystick over the game canvas
+- **Territory capture** using a high-resolution `TerritoryMask` (`220×220`) with flood-fill loop closing
+- **Solo mode** against a bot opponent with a 3-minute match timer
+- **Local multiplayer** over UDP (`react-native-udp`) with host/client sessions, lobby management, and synced player positions, trails, and captures
+- **Character selection** with 13 playable 3D `.glb` cube avatars (Classic, Cat, Chicken, Cow, Duck, Shroom, Octopus, Panda, Penguin, Shark, Slime, Cyber, Nigiri)
+- **Player customization** for display name and territory color
+- **HUD & Game Over modal** with live territory percentage, rankings, leaderboard, best percentage tracking, and restart
 
 ## Tech Stack
 
-- **Framework:** React Native with Expo (Managed Workflow) + Expo Router
-- **Language:** TypeScript (strict mode)
-- **3D Rendering (planned):** Three.js via `expo-gl` (`InstancedMesh` batching)
-- **Input:** `react-native-gesture-handler` (swipe gestures / virtual joystick)
-- **State:** Zustand (HUD / UI overlays only)
+- **Framework:** React Native `0.88` with Expo `~58` + Expo Router
+- **Language:** TypeScript `~6.0`
+- **3D Rendering:** Three.js (`^0.188`) via `expo-gl` and `expo-asset`
+- **Multiplayer:** `react-native-udp` + `expo-network`
+- **Input:** `react-native-gesture-handler` and `PanResponder`
+- **State:** Zustand `^5` (UI / HUD / lobby state)
 - **Responsiveness:** `wp`, `hp`, `rf` helpers in `src/utils/responsive.ts`
 
 ## Project Structure
 
 ```text
 assets/
-├── fonts/              # Custom fonts
-├── icons/              # App and HUD icons
-├── models/             # Low-poly .glb 3D assets (avatars, props)
-└── textures/           # Game textures
+├── images/             # Character preview thumbnails
+├── models/             # Low-poly .glb 3D character models
+└── textures/           # Character and territory textures
 
 src/
 ├── app/                # Expo Router routes only
 │   ├── _layout.tsx
-│   └── index.tsx
-├── screens/            # Page UI (each with .tsx, .style.ts, index.ts)
+│   ├── index.tsx       # Lobby
+│   ├── characters.tsx  # Character select
+│   ├── multiplayer.tsx # LAN/hotspot multiplayer lobby
+│   └── game.tsx        # Active match
+├── screens/            # Screen UI (.tsx, .style.ts, index.ts)
+│   ├── LobbyScreen/
+│   ├── CharacterSelectScreen/
+│   ├── MultiplayerScreen/
 │   └── GameScreen/
-├── components/         # Reusable UI (each with .tsx, .style.ts, index.ts)
+├── components/         # Reusable UI (.tsx, .style.ts, index.ts)
 │   ├── GameCanvas/
 │   ├── HudOverlay/
 │   ├── Joystick/
 │   └── GameOverModal/
 ├── core/               # Headless, zero-React game engine
 │   ├── config.ts
-│   ├── grid.ts
+│   ├── engine.ts
+│   ├── territory.ts
 │   ├── collision.ts
 │   ├── ai.ts
-│   └── engine.ts
-├── graphics/           # Three.js scene, camera rig, InstancedMesh renderers
+│   └── grid.ts
+├── graphics/           # Three.js scene, camera rig, arena & model renderers
 │   ├── scene.ts
 │   ├── camera.ts
+│   ├── arenaRenderer.ts
+│   ├── playerModel.ts
+│   ├── glbLoader.ts
 │   └── gridRenderer.ts
-├── hooks/              # Bridges between headless loop and React lifecycle
-│   ├── useGameLoop.ts
-│   └── useGameControls.ts
+├── multiplayer/        # Local UDP session, protocol, and transport
+│   ├── session.ts
+│   ├── protocol.ts
+│   ├── network.ts
+│   ├── transport.ts
+│   └── udpTransport.ts
+├── constants/          # Characters and theme constants
+├── hooks/              # Game loop and control hooks
 ├── store/              # UI/HUD overlay state (Zustand)
-│   └── gameStore.ts
-├── types/              # Centralized TypeScript types
-│   └── game.ts
-└── utils/              # Shared helpers (responsive sizing)
-    └── responsive.ts
+├── types/              # Shared TypeScript types
+└── utils/              # Responsive sizing helpers
 ```
 
 ## Conventions
 
 - **Routes:** Only route files live in `src/app/`. Screen implementations live in `src/screens/`.
-- **Styling:** Every screen and component separates markup (`Name.tsx`), styles (`Name.style.ts`), and exports (`index.ts`).
+- **Styling:** Screens and components separate markup (`Name.tsx`), styles (`Name.style.ts`), and exports (`index.ts`).
 - **Engine isolation:** `src/core/` has zero React imports and runs decoupled inside `requestAnimationFrame`.
 - **Responsive layout:** Use `wp()`, `hp()`, and `rf()` from `@/utils` for sizing and typography.
-
-## MVP Scope
-
-- Flat 2D grid (80×80 default) viewed from an isometric/top-down 3D camera
-- Continuous forward movement with 4-directional turning (no instant 180° reversal)
-- Trail creation outside home territory and flood-fill territory capture on return
-- Eliminations: wall crash, enemy trail cut, self-collision, head-to-head
-- 2–3 heuristic bot opponents
-- Real-time HUD (territory %, leaderboard) and Game Over modal with Play Again
 
 ## Getting Started
 
@@ -79,7 +93,7 @@ src/
 2. Start the Expo dev server:
 
    ```bash
-   npx expo start
+   npm start
    ```
 
 3. Useful scripts:
@@ -89,4 +103,8 @@ src/
    npm run ios
    npm run web
    npm run lint
+   npm run android:debug
+   npm run android:release
+   npm run android:install:debug
+   npm run android:install:release
    ```
