@@ -13,11 +13,12 @@ import {
   createArenaRenderer,
   createBotModel,
   createCameraRig,
+  createFxManager,
   createGameScene,
   createPlayerModel,
   type PlayerModelHandle,
 } from "@/graphics";
-import type { GameSnapshot, OwnerId } from "@/types";
+import type { GameEvent, GameSnapshot, OwnerId } from "@/types";
 import { styles } from "./GameCanvas.style";
 
 interface GameCanvasProps {
@@ -31,6 +32,7 @@ interface GameCanvasProps {
   onHostTick?: (engine: GameEngine) => void;
   onAngleChange: (angleRad: number) => void;
   onSnapshot: (snapshot: GameSnapshot) => void;
+  onGameEvent?: (event: GameEvent) => void;
 }
 
 const DEAD_ZONE_PX = 8;
@@ -45,6 +47,7 @@ export function GameCanvas({
   onHostTick,
   onAngleChange,
   onSnapshot,
+  onGameEvent,
 }: GameCanvasProps) {
   const frameIdRef = useRef<number | null>(null);
   const lastFrameTimeRef = useRef<number>(0);
@@ -52,6 +55,7 @@ export function GameCanvas({
   const cleanupRef = useRef<(() => void) | null>(null);
   const onAngleChangeRef = useRef(onAngleChange);
   const onHostTickRef = useRef(onHostTick);
+  const onGameEventRef = useRef(onGameEvent);
   const isRemoteClientRef = useRef(isRemoteClient);
   const originRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -62,6 +66,10 @@ export function GameCanvas({
   useEffect(() => {
     onHostTickRef.current = onHostTick;
   }, [onHostTick]);
+
+  useEffect(() => {
+    onGameEventRef.current = onGameEvent;
+  }, [onGameEvent]);
 
   useEffect(() => {
     isRemoteClientRef.current = isRemoteClient;
@@ -149,6 +157,7 @@ export function GameCanvas({
         mapTheme,
         engine.config.arenaSeed ?? 1
       );
+      const fxManager = createFxManager();
       const localPlayer = engine.getLocalPlayer();
       const playerModels = new Map<OwnerId, PlayerModelHandle>();
       const localChar = getCharacterById(selectedCharacterId);
@@ -163,6 +172,7 @@ export function GameCanvas({
       }
 
       sceneCtx.scene.add(arenaRenderer.group);
+      sceneCtx.scene.add(fxManager.group);
 
       const ownerColors = new Map<
         OwnerId,
@@ -188,6 +198,7 @@ export function GameCanvas({
         const p = engine.players[i];
         const model = playerModels.get(p.id);
         model?.setPoseAngle(p.position.x, p.position.y, p.angle, 0, true);
+        model?.triggerPop(0.32);
       }
       if (localPlayer) {
         cameraRig.follow(localPlayer.position.x, localPlayer.position.y, true);
@@ -196,6 +207,7 @@ export function GameCanvas({
       onSnapshot(engine.getSnapshot());
 
       cleanupRef.current = () => {
+        fxManager.dispose();
         arenaRenderer.dispose();
         playerModels.forEach((m) => m.dispose());
         playerModels.clear();
@@ -235,6 +247,41 @@ export function GameCanvas({
         if (!isRemoteClientRef.current) {
           onHostTickRef.current?.(engine);
         }
+
+        const events = engine.consumeEvents();
+        for (let e = 0; e < events.length; e += 1) {
+          const ev = events[e];
+          if (ev.type === "capture") {
+            const intensity = Math.min(2.0, Math.max(0.7, ev.percentGained / 5));
+            fxManager.spawnCaptureBurst(
+              ev.position.x,
+              ev.position.y,
+              ev.color,
+              intensity
+            );
+            playerModels.get(ev.playerId)?.triggerPop(
+              Math.min(0.45, 0.22 + ev.percentGained * 0.025)
+            );
+            if (ev.isLocal && ev.percentGained >= 8) {
+              cameraRig.shake(0.35, 0.22);
+            }
+          } else if (ev.type === "elimination") {
+            fxManager.spawnEliminationBurst(
+              ev.position.x,
+              ev.position.y,
+              ev.color
+            );
+            if (ev.killerIsLocal || ev.victimIsLocal) {
+              cameraRig.shake(ev.victimIsLocal ? 0.65 : 0.45, 0.28);
+            }
+          } else if (ev.type === "respawn") {
+            fxManager.spawnRespawnPulse(ev.position.x, ev.position.y, ev.color);
+            playerModels.get(ev.playerId)?.triggerPop(0.38);
+          }
+          onGameEventRef.current?.(ev);
+        }
+
+        fxManager.update(dtSec);
 
         if (engine.gridDirty) {
           syncColors();

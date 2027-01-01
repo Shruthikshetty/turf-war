@@ -1,7 +1,8 @@
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
-import { ArenaShapePreview, TactileButton } from "@/components";
+import { ArenaShapePreview } from "@/components/ArenaShapePreview/ArenaShapePreview";
+import { TactileButton } from "@/components/TactileButton/TactileButton";
 import { ARENA_MAPS, getMapById } from "@/constants";
 import { DEFAULT_GAME_CONFIG } from "@/core";
 import { useSafeBack } from "@/hooks";

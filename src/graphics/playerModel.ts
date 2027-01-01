@@ -24,6 +24,7 @@ export interface PlayerModelHandle {
     instant?: boolean
   ) => void;
   setColor: (hex: string) => void;
+  triggerPop: (strength?: number) => void;
   dispose: () => void;
 }
 
@@ -114,6 +115,10 @@ export function createPlayerModel(
   let currentX = 0;
   let currentZ = 0;
   let currentYaw = DIRECTION_YAW.right;
+  let turnLean = 0;
+  let popTime = 0;
+  let popStrength = 0;
+  const POP_DURATION = 0.28;
 
   const isBodyTintMaterial = (mat: THREE.Material): mat is THREE.MeshStandardMaterial => {
     if (!(mat instanceof THREE.MeshStandardMaterial)) {
@@ -359,24 +364,38 @@ export function createPlayerModel(
     timeSec: number,
     instant = false
   ) => {
+    let yawDelta = 0;
     if (instant) {
       currentX = worldX;
       currentZ = worldZ;
       currentYaw = targetYaw;
+      turnLean = 0;
     } else {
       currentX += (worldX - currentX) * 0.45;
       currentZ += (worldZ - currentZ) * 0.45;
       let diff = targetYaw - currentYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      currentYaw += diff * 0.3;
+      yawDelta = diff * 0.3;
+      currentYaw += yawDelta;
+      const desiredLean = Math.max(-0.28, Math.min(0.28, -yawDelta * 2.2));
+      turnLean += (desiredLean - turnLean) * 0.25;
     }
 
     const bob = Math.abs(Math.sin(timeSec * 10.5)) * 0.11;
     const waddle = Math.sin(timeSec * 10.5) * 0.085;
     root.position.set(currentX, bob, currentZ);
     root.rotation.y = currentYaw;
-    root.rotation.z = waddle;
+    root.rotation.z = waddle + turnLean;
+
+    if (popTime > 0) {
+      popTime = Math.max(0, popTime - 1 / 60);
+      const t = 1 - popTime / POP_DURATION;
+      const squash = Math.sin(t * Math.PI * 2) * (1 - t) * popStrength;
+      root.scale.set(1 + squash * 0.45, Math.max(0.75, 1 - squash * 0.55), 1 + squash * 0.45);
+    } else if (root.scale.x !== 1 || root.scale.y !== 1 || root.scale.z !== 1) {
+      root.scale.set(1, 1, 1);
+    }
   };
 
   return {
@@ -398,6 +417,10 @@ export function createPlayerModel(
       for (let i = 0; i < tintedBodyMaterials.length; i += 1) {
         tintedBodyMaterials[i].color.set(hex);
       }
+    },
+    triggerPop: (strength = 0.28) => {
+      popStrength = Math.max(0.1, Math.min(0.6, strength));
+      popTime = POP_DURATION;
     },
     dispose: () => {
       disposed = true;

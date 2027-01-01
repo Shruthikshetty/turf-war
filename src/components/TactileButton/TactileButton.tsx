@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   Pressable,
   Text,
@@ -7,6 +6,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { hapticTap } from "@/utils";
 import { styles } from "./TactileButton.style";
 
 interface TactileButtonProps {
@@ -25,6 +25,7 @@ interface TactileButtonProps {
 /**
  * 3D tactile primary button with a raised top face, darker base lip,
  * and optional glossy highlight + top-right corner badge.
+ * Uses instant opacity feedback on press to avoid layout/navigation lag.
  */
 export function TactileButton({
   label,
@@ -38,23 +39,23 @@ export function TactileButton({
   textStyle,
   accessibilityLabel,
 }: TactileButtonProps) {
-  const [isPressed, setIsPressed] = useState(false);
   const isLarge = size === "lg";
 
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      onPressIn={() => !disabled && setIsPressed(true)}
-      onPressOut={() => setIsPressed(false)}
+      onPressIn={() => {
+        if (!disabled) {
+          hapticTap();
+        }
+      }}
       accessibilityLabel={accessibilityLabel ?? label}
-      style={[
+      style={({ pressed }) => [
         styles.base,
         isLarge ? styles.baseLarge : styles.baseMedium,
         disabled && styles.baseDisabled,
-        !disabled &&
-          isPressed &&
-          (isLarge ? styles.baseLargePressed : styles.baseMediumPressed),
+        !disabled && pressed && { opacity: 0.84 },
         style,
       ]}
     >
@@ -63,7 +64,6 @@ export function TactileButton({
           styles.top,
           isLarge ? styles.topLarge : styles.topMedium,
           disabled && styles.topDisabled,
-          !disabled && isPressed && styles.topPressed,
           topStyle,
         ]}
       >

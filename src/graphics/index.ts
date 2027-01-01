@@ -6,3 +6,5 @@ export { createArenaRenderer } from "./arenaRenderer";
 export type { ArenaRenderer } from "./arenaRenderer";
 export { createPlayerModel, createBotModel } from "./playerModel";
 export type { PlayerModelHandle } from "./playerModel";
+export { createFxManager } from "./fxManager";
+export type { FxManager } from "./fxManager";

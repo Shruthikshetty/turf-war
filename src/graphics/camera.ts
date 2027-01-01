@@ -3,6 +3,7 @@ import * as THREE from "three";
 export interface CameraRig {
   camera: THREE.PerspectiveCamera;
   follow: (worldX: number, worldZ: number, instant?: boolean) => void;
+  shake: (intensity: number, durationSec?: number) => void;
   resize: (width: number, height: number) => void;
 }
 
@@ -18,23 +19,49 @@ export function createCameraRig(width: number, height: number): CameraRig {
 
   const currentTarget = new THREE.Vector3(0, 0, 0);
   const desiredTarget = new THREE.Vector3(0, 0, 0);
+  let shakeIntensity = 0;
+  let shakeTimeLeft = 0;
+  let shakeDuration = 0.25;
 
   camera.position.copy(CAMERA_OFFSET);
   camera.lookAt(currentTarget);
 
   return {
     camera,
+    shake: (intensity: number, durationSec = 0.25) => {
+      shakeIntensity = Math.max(shakeIntensity, intensity);
+      shakeDuration = Math.max(0.05, durationSec);
+      shakeTimeLeft = Math.max(shakeTimeLeft, durationSec);
+    },
     follow: (worldX: number, worldZ: number, instant = false) => {
       desiredTarget.set(worldX, 0, worldZ);
       if (instant) {
         currentTarget.copy(desiredTarget);
+        shakeIntensity = 0;
+        shakeTimeLeft = 0;
       } else {
         currentTarget.lerp(desiredTarget, 0.12);
       }
+
+      let offsetX = 0;
+      let offsetY = 0;
+      let offsetZ = 0;
+      if (shakeTimeLeft > 0) {
+        const decay = shakeTimeLeft / shakeDuration;
+        const amp = shakeIntensity * decay;
+        offsetX = (Math.random() - 0.5) * 2 * amp;
+        offsetY = (Math.random() - 0.5) * 1.2 * amp;
+        offsetZ = (Math.random() - 0.5) * 2 * amp;
+        shakeTimeLeft = Math.max(0, shakeTimeLeft - 1 / 60);
+        if (shakeTimeLeft <= 0) {
+          shakeIntensity = 0;
+        }
+      }
+
       camera.position.set(
-        currentTarget.x + CAMERA_OFFSET.x,
-        CAMERA_OFFSET.y,
-        currentTarget.z + CAMERA_OFFSET.z
+        currentTarget.x + CAMERA_OFFSET.x + offsetX,
+        CAMERA_OFFSET.y + offsetY,
+        currentTarget.z + CAMERA_OFFSET.z + offsetZ
       );
       camera.lookAt(currentTarget);
     },

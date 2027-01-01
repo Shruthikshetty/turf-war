@@ -1,10 +1,8 @@
-import {
-  GameModeSection,
-  HeroStage,
-  LobbyBackground,
-  LobbyTopBar,
-  TactileButton,
-} from "@/components";
+import { GameModeSection } from "@/components/GameModeSection/GameModeSection";
+import { HeroStage } from "@/components/HeroStage/HeroStage";
+import { LobbyBackground } from "@/components/LobbyBackground/LobbyBackground";
+import { LobbyTopBar } from "@/components/LobbyTopBar/LobbyTopBar";
+import { TactileButton } from "@/components/TactileButton/TactileButton";
 import { CHARACTERS, getCharacterById, getMapById } from "@/constants";
 import { DEFAULT_GAME_CONFIG } from "@/core";
 import { getLevelFromXp, useGameStore } from "@/store";

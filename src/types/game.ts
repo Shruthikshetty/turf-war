@@ -135,3 +135,31 @@ export interface GameSnapshot {
   respawnInSec: number;
   leaderboard: LeaderboardEntry[];
 }
+
+export type GameEvent =
+  | {
+      type: "capture";
+      playerId: OwnerId;
+      position: Vec2;
+      color: string;
+      cellsGained: number;
+      percentGained: number;
+      isLocal: boolean;
+    }
+  | {
+      type: "elimination";
+      killerId: OwnerId;
+      victimId: OwnerId;
+      position: Vec2;
+      color: string;
+      killerIsLocal: boolean;
+      victimIsLocal: boolean;
+      killStreak: number;
+    }
+  | {
+      type: "respawn";
+      playerId: OwnerId;
+      position: Vec2;
+      color: string;
+      isLocal: boolean;
+    };

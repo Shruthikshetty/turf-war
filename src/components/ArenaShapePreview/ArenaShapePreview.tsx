@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { View } from "react-native";
 import { isInsideArena } from "@/core";
 import type { ArenaShape } from "@/types";
@@ -11,8 +11,8 @@ interface ArenaShapePreviewProps {
   seed?: number;
 }
 
-const ROWS = 22;
-const COLS = 40;
+const ROWS = 14;
+const COLS = 24;
 
 interface ScanSegment {
   key: string;
@@ -22,58 +22,80 @@ interface ScanSegment {
   height: number;
 }
 
+const segmentCache = new Map<
+  string,
+  { segments: ScanSegment[]; rowHeight: number }
+>();
+
+function computeSegments(
+  shape: ArenaShape,
+  size: number,
+  seed: number,
+): { segments: ScanSegment[]; rowHeight: number } {
+  const cacheKey = `${shape}:${size}:${seed}`;
+  const cached = segmentCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const out: ScanSegment[] = [];
+  const h = size / ROWS;
+  const scale = 1.18;
+
+  for (let r = 0; r < ROWS; r += 1) {
+    const y = ((r + 0.5) / ROWS) * 2 - 1;
+    const worldY = y * scale;
+    let startCol = -1;
+
+    for (let c = 0; c <= COLS; c += 1) {
+      const inside =
+        c < COLS
+          ? isInsideArena(
+              (((c + 0.5) / COLS) * 2 - 1) * scale,
+              worldY,
+              1,
+              shape,
+              seed,
+            )
+          : false;
+
+      if (inside && startCol === -1) {
+        startCol = c;
+      } else if (!inside && startCol !== -1) {
+        const left = (startCol / COLS) * size;
+        const width = ((c - startCol) / COLS) * size;
+        out.push({
+          key: `${r}-${startCol}`,
+          top: r * h,
+          left,
+          width,
+          height: h + 0.7,
+        });
+        startCol = -1;
+      }
+    }
+  }
+
+  const result = { segments: out, rowHeight: h };
+  segmentCache.set(cacheKey, result);
+  return result;
+}
+
 /**
  * Renders a crisp, zero-dependency silhouette preview of any ArenaShape
- * using horizontal scanline segments computed from the exact arena math.
+ * using cached horizontal scanline segments computed from the exact arena math.
  */
-export function ArenaShapePreview({
+function ArenaShapePreviewInner({
   shape,
   fillColor,
   borderColor,
   size = 44,
   seed = 7,
 }: ArenaShapePreviewProps) {
-  const { segments, rowHeight } = useMemo(() => {
-    const out: ScanSegment[] = [];
-    const h = size / ROWS;
-    const scale = 1.18;
-
-    for (let r = 0; r < ROWS; r += 1) {
-      const y = ((r + 0.5) / ROWS) * 2 - 1;
-      const worldY = y * scale;
-      let startCol = -1;
-
-      for (let c = 0; c <= COLS; c += 1) {
-        const inside =
-          c < COLS
-            ? isInsideArena(
-                (((c + 0.5) / COLS) * 2 - 1) * scale,
-                worldY,
-                1,
-                shape,
-                seed,
-              )
-            : false;
-
-        if (inside && startCol === -1) {
-          startCol = c;
-        } else if (!inside && startCol !== -1) {
-          const left = (startCol / COLS) * size;
-          const width = ((c - startCol) / COLS) * size;
-          out.push({
-            key: `${r}-${startCol}`,
-            top: r * h,
-            left,
-            width,
-            height: h + 0.6,
-          });
-          startCol = -1;
-        }
-      }
-    }
-
-    return { segments: out, rowHeight: h };
-  }, [shape, size, seed]);
+  const { segments, rowHeight } = useMemo(
+    () => computeSegments(shape, size, seed),
+    [shape, size, seed],
+  );
 
   return (
     <View
@@ -116,3 +138,5 @@ export function ArenaShapePreview({
     </View>
   );
 }
+
+export const ArenaShapePreview = memo(ArenaShapePreviewInner);

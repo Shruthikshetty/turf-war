@@ -5,6 +5,7 @@ export type {
   CellState,
   Direction,
   GameConfig,
+  GameEvent,
   GameSnapshot,
   GameStatus,
   GridPosition,

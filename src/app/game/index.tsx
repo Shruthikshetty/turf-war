@@ -1,11 +1,28 @@
-import { GameCanvas, GameOverModal, HudOverlay, Minimap } from "@/components";
+import {
+  GameCallouts,
+  GameCanvas,
+  GameOverModal,
+  HudOverlay,
+  Minimap,
+  type CalloutItem,
+} from "@/components";
 import { getMapById } from "@/constants";
-import { GameEngine } from "@/core";
+import { COINS_PER_KILL, GameEngine } from "@/core";
 import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { getLevelFromXp, useGameStore } from "@/store";
 import { styles } from "@/styles/game.style";
-import type { GameSnapshot } from "@/types";
+import type { GameEvent, GameSnapshot } from "@/types";
+import {
+  hapticCapture,
+  hapticDeath,
+  hapticGameOver,
+  hapticKill,
+  hapticVictory,
+  playSfx,
+  preloadSfx,
+  setMusicTrack,
+} from "@/utils";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
@@ -20,8 +37,24 @@ export default function GameScreen() {
   const xp = useGameStore((s) => s.xp);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const lastMatchCoins = useGameStore((s) => s.lastMatchCoins);
+  const soundEnabled = useGameStore((s) => s.soundEnabled);
   const snapshot = useGameStore((s) => s.snapshot);
   const setSnapshot = useGameStore((s) => s.setSnapshot);
+  const soundEnabledRef = useRef(soundEnabled);
+  const lastTickSecondRef = useRef(-1);
+  const prevStatusRef = useRef(snapshot.status);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    preloadSfx();
+    setMusicTrack("gameplay", soundEnabledRef.current);
+    return () => {
+      setMusicTrack("lobby", soundEnabledRef.current);
+    };
+  }, []);
 
   const isMultiplayer =
     params.mode === "mp" && multiplayerSession.role !== "none";
@@ -66,6 +99,8 @@ export default function GameScreen() {
 
   const safeBack = useSafeBack();
   const [resetSignal, setResetSignal] = useState(0);
+  const [callout, setCallout] = useState<CalloutItem | null>(null);
+  const calloutIdRef = useRef(0);
 
   // Immediately replace any previous match snapshot (e.g. gameover) with the new engine's state
   useEffect(() => {
@@ -187,10 +222,90 @@ export default function GameScreen() {
 
   const handleSnapshot = useCallback(
     (next: GameSnapshot) => {
+      const soundOn = soundEnabledRef.current;
+
+      if (
+        next.status === "playing" &&
+        next.timeRemainingSec <= 10 &&
+        next.timeRemainingSec > 0 &&
+        next.timeRemainingSec !== lastTickSecondRef.current
+      ) {
+        lastTickSecondRef.current = next.timeRemainingSec;
+        playSfx("tick", soundOn);
+      }
+
+      if (
+        prevStatusRef.current === "playing" &&
+        next.status === "gameover"
+      ) {
+        const localEntry = next.leaderboard.find((e) => e.isLocalPlayer);
+        const didWin =
+          next.playerRank === 1 && (localEntry?.isAlive ?? false);
+        if (didWin) {
+          hapticVictory();
+          playSfx("victory", soundOn);
+        } else {
+          hapticGameOver();
+          playSfx("defeat", soundOn);
+        }
+      }
+
+      prevStatusRef.current = next.status;
       setSnapshot(next);
     },
     [setSnapshot],
   );
+
+  const handleGameEvent = useCallback((event: GameEvent) => {
+    const soundOn = soundEnabledRef.current;
+
+    if (event.type === "elimination") {
+      if (event.killerIsLocal) {
+        hapticKill();
+        playSfx("kill", soundOn);
+        calloutIdRef.current += 1;
+        const label =
+          event.killStreak >= 4
+            ? "RAMPAGE!"
+            : event.killStreak === 3
+              ? "TRIPLE KILL!"
+              : event.killStreak === 2
+                ? "DOUBLE KILL!"
+                : "ELIMINATED!";
+        setCallout({
+          id: calloutIdRef.current,
+          label,
+          sublabel: `+${COINS_PER_KILL} 🪙`,
+          tone: "gold",
+        });
+      } else if (event.victimIsLocal) {
+        hapticDeath();
+        playSfx("death", soundOn);
+        calloutIdRef.current += 1;
+        setCallout({
+          id: calloutIdRef.current,
+          label: "TRAIL CUT!",
+          tone: "danger",
+        });
+      }
+      return;
+    }
+
+    if (event.type === "capture" && event.isLocal) {
+      hapticCapture();
+      playSfx("capture", soundOn);
+      if (event.percentGained >= 8) {
+        calloutIdRef.current += 1;
+        setCallout({
+          id: calloutIdRef.current,
+          label:
+            event.percentGained >= 15 ? "MASSIVE CAPTURE!" : "HUGE CAPTURE!",
+          sublabel: `+${event.percentGained.toFixed(1)}% TURF`,
+          tone: "cyan",
+        });
+      }
+    }
+  }, []);
 
   const handlePlayAgain = useCallback(() => {
     const engine = engineRef.current;
@@ -198,6 +313,8 @@ export default function GameScreen() {
       return;
     }
     engine.reset();
+    lastTickSecondRef.current = -1;
+    setCallout(null);
     setResetSignal((prev) => prev + 1);
     setSnapshot(engine.getSnapshot());
   }, [setSnapshot]);
@@ -222,6 +339,7 @@ export default function GameScreen() {
         onHostTick={isHost ? handleHostTick : undefined}
         onAngleChange={handleAngleChange}
         onSnapshot={handleSnapshot}
+        onGameEvent={handleGameEvent}
       />
 
       <HudOverlay
@@ -229,6 +347,8 @@ export default function GameScreen() {
         playerColor={playerColor}
         onBack={handleBackToLobby}
       />
+
+      <GameCallouts callout={callout} />
 
       <Minimap
         engineRef={engineRef as React.MutableRefObject<GameEngine>}

@@ -2,6 +2,7 @@ import type {
   ArenaShape,
   Direction,
   GameConfig,
+  GameEvent,
   GameSnapshot,
   GameStatus,
   LeaderboardEntry,
@@ -190,6 +191,18 @@ export class GameEngine {
   private wallHugTime = new Map<OwnerId, number>();
   private respawnTimers = new Map<OwnerId, number>();
   private spawnPoints = new Map<OwnerId, Vec2>();
+  private pendingEvents: GameEvent[] = [];
+  private killStreaks = new Map<OwnerId, { count: number; lastTime: number }>();
+  private elapsedSec = 0;
+
+  public consumeEvents(): GameEvent[] {
+    if (this.pendingEvents.length === 0) {
+      return [];
+    }
+    const out = this.pendingEvents;
+    this.pendingEvents = [];
+    return out;
+  }
 
   constructor(
     config: Partial<GameConfig> = {},
@@ -261,6 +274,9 @@ export class GameEngine {
     this.wallHugTime.clear();
     this.respawnTimers.clear();
     this.spawnPoints.clear();
+    this.pendingEvents = [];
+    this.killStreaks.clear();
+    this.elapsedSec = 0;
     this.status = "playing";
     this.timeRemainingSec = this.config.matchDurationSec;
     this.lastDisplayedSecond = Math.ceil(this.timeRemainingSec);
@@ -519,6 +535,7 @@ export class GameEngine {
     let snapshotDirty = false;
 
     // 3-minute match countdown (relaxed mode: no self-trail death)
+    this.elapsedSec += dt;
     this.timeRemainingSec = Math.max(0, this.timeRemainingSec - dt);
     const wholeSecond = Math.ceil(this.timeRemainingSec);
     if (wholeSecond !== this.lastDisplayedSecond) {
@@ -661,6 +678,25 @@ export class GameEngine {
         }
         if (this.doesMoveCutTrail(prevPos, curPos, victim)) {
           player.kills += 1;
+          const prevStreak = this.killStreaks.get(player.id);
+          const nextStreak =
+            prevStreak && this.elapsedSec - prevStreak.lastTime <= 8
+              ? prevStreak.count + 1
+              : 1;
+          this.killStreaks.set(player.id, {
+            count: nextStreak,
+            lastTime: this.elapsedSec,
+          });
+          this.pendingEvents.push({
+            type: "elimination",
+            killerId: player.id,
+            victimId: victim.id,
+            position: { x: victim.position.x, y: victim.position.y },
+            color: victim.color,
+            killerIsLocal: player.id === this.localPlayerId,
+            victimIsLocal: victim.id === this.localPlayerId,
+            killStreak: nextStreak,
+          });
           this.eliminatePlayer(victim);
           snapshotDirty = true;
         }
@@ -678,7 +714,23 @@ export class GameEngine {
             [...player.trail, { x: nextX, y: nextY }],
             110,
           );
+          const beforeCells = player.ownedCount;
           this.mask.captureLoop(player.id, closedTrail);
+          this.refreshOwnedCounts();
+          const cellsGained = Math.max(0, player.ownedCount - beforeCells);
+          const percentGained =
+            this.mask.totalArenaCells > 0
+              ? (cellsGained / this.mask.totalArenaCells) * 100
+              : 0;
+          this.pendingEvents.push({
+            type: "capture",
+            playerId: player.id,
+            position: { x: nextX, y: nextY },
+            color: player.color,
+            cellsGained,
+            percentGained,
+            isLocal: player.id === this.localPlayerId,
+          });
           this.onCapture?.(player.id, closedTrail);
           player.trail = [];
           player.isOutside = false;
@@ -890,6 +942,14 @@ export class GameEngine {
     player.targetAngle = startAngle;
     player.direction = angleToDirection(startAngle);
     player.nextDirection = angleToDirection(startAngle);
+
+    this.pendingEvents.push({
+      type: "respawn",
+      playerId: player.id,
+      position: { x: spawn.x, y: spawn.y },
+      color: player.color,
+      isLocal: player.id === this.localPlayerId,
+    });
 
     if (player.isBot) {
       const nextPersonality = pickRandomPersonality();
