@@ -3,13 +3,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
-import { PLAYER_PALETTES } from "@/core";
+import { DEFAULT_GAME_CONFIG, PLAYER_PALETTES } from "@/core";
 import { useGameStore } from "@/store";
 import { styles } from "./LobbyScreen.style";
 
@@ -43,9 +44,14 @@ export function LobbyScreen() {
       <View style={styles.bgOrbBottom} />
 
       <KeyboardAvoidingView
-        style={styles.container}
+        style={styles.keyboardView}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
+        <ScrollView
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
         {/* Top bar + title */}
         <View>
           <View style={styles.topBar}>
@@ -176,8 +182,13 @@ export function LobbyScreen() {
               <Text style={styles.playButtonText}>▶ PLAY NOW</Text>
             </View>
           </Pressable>
-          <Text style={styles.modeSubtitle}>Solo Mode vs 3 Bots</Text>
+          <Text style={styles.modeSubtitle}>
+            {`Solo Mode vs ${DEFAULT_GAME_CONFIG.botCount} ${
+              DEFAULT_GAME_CONFIG.botCount === 1 ? "Bot" : "Bots"
+            }`}
+          </Text>
         </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

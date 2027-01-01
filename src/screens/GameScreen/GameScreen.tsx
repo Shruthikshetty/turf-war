@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import { GameCanvas, GameOverModal, HudOverlay } from "@/components";
-import { GameEngine } from "@/core";
+import { DEFAULT_GAME_CONFIG, GameEngine } from "@/core";
 import { useGameStore } from "@/store";
 import type { GameSnapshot } from "@/types";
 import { styles } from "./GameScreen.style";
@@ -17,12 +17,20 @@ export function GameScreen() {
   const engineRef = useRef<GameEngine | null>(null);
   if (engineRef.current === null) {
     engineRef.current = new GameEngine(
-      { botCount: 1 },
+      { botCount: DEFAULT_GAME_CONFIG.botCount },
       { name: playerName, color: playerColor }
     );
   }
 
   const [resetSignal, setResetSignal] = useState(0);
+
+  // Immediately replace any previous match snapshot (e.g. gameover) with the new engine's state
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (engine) {
+      setSnapshot(engine.getSnapshot());
+    }
+  }, [setSnapshot]);
 
   // Keep player customization synced if user returns from lobby with new color/name
   useEffect(() => {

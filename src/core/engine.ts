@@ -86,7 +86,33 @@ export class GameEngine {
         local.trailColor = customization.trailColor ?? customization.color;
       }
     }
+    this.ensureDistinctBotColors();
     this.gridDirty = true;
+  }
+
+  private ensureDistinctBotColors(): void {
+    const used = new Set<string>();
+    const local = this.players.find((p) => !p.isBot);
+    if (local) {
+      used.add(local.color.toUpperCase());
+    }
+
+    for (let i = 0; i < this.players.length; i += 1) {
+      const p = this.players[i];
+      if (!p.isBot) {
+        continue;
+      }
+      if (!used.has(p.color.toUpperCase())) {
+        used.add(p.color.toUpperCase());
+        continue;
+      }
+      const fallbackPalette =
+        PLAYER_PALETTES.find((pal) => !used.has(pal.color.toUpperCase())) ??
+        PLAYER_PALETTES[1];
+      p.color = fallbackPalette.color;
+      p.trailColor = fallbackPalette.trailColor;
+      used.add(p.color.toUpperCase());
+    }
   }
 
   public reset(): void {
@@ -160,6 +186,7 @@ export class GameEngine {
       }
     }
 
+    this.ensureDistinctBotColors();
     this.lastMaskVersion = this.mask.version;
     this.gridDirty = true;
   }
@@ -260,7 +287,7 @@ export class GameEngine {
         if (player.isOutside && player.trail.length > 0) {
           // Close the loop at the exact re-entry point and capture enclosed area!
           player.trail.push({ x: nextX, y: nextY });
-          player.ownedCount = this.mask.captureLoop(player.id, player.trail);
+          this.mask.captureLoop(player.id, player.trail);
           player.trail = [];
           player.isOutside = false;
           this.gridDirty = true;
@@ -285,12 +312,33 @@ export class GameEngine {
     }
 
     if (this.mask.version !== this.lastMaskVersion) {
+      this.refreshOwnedCounts();
       this.lastMaskVersion = this.mask.version;
       this.gridDirty = true;
       snapshotDirty = true;
     }
 
     return snapshotDirty;
+  }
+
+  private refreshOwnedCounts(): void {
+    const counts = new Map<OwnerId, number>();
+    for (let i = 0; i < this.players.length; i += 1) {
+      counts.set(this.players[i].id, 0);
+    }
+
+    const owners = this.mask.owners;
+    for (let i = 0; i < owners.length; i += 1) {
+      const id = owners[i];
+      if (id !== 0 && counts.has(id)) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+
+    for (let i = 0; i < this.players.length; i += 1) {
+      const player = this.players[i];
+      player.ownedCount = counts.get(player.id) ?? 0;
+    }
   }
 
   /**
@@ -344,6 +392,24 @@ export class GameEngine {
         brain.timer = 4.0;
       }
     } else {
+      // Revalidate return anchor in case the local player captured it
+      const anchorOwner = this.mask.getOwnerAt(
+        brain.homeAnchor.x,
+        brain.homeAnchor.y
+      );
+      if (anchorOwner !== bot.id || brain.timer <= 0) {
+        const nearest = this.findNearestOwnedPoint(bot.id, bot.position);
+        if (nearest) {
+          brain.homeAnchor.x = nearest.x;
+          brain.homeAnchor.y = nearest.y;
+          brain.timer = 4.0;
+        } else {
+          // Bot has no remaining territory — steer gently toward the center
+          bot.targetAngle = Math.atan2(-bot.position.y, -bot.position.x);
+          return;
+        }
+      }
+
       // Steer smoothly back into the red home territory to close & claim the loop!
       const backAngle = Math.atan2(
         brain.homeAnchor.y - bot.position.y,
@@ -351,6 +417,36 @@ export class GameEngine {
       );
       bot.targetAngle = backAngle;
     }
+  }
+
+  private findNearestOwnedPoint(ownerId: OwnerId, from: Vec2): Vec2 | null {
+    const { size, owners } = this.mask;
+    let bestDistSq = Infinity;
+    let bestX = 0;
+    let bestY = 0;
+    let found = false;
+
+    for (let gy = 0; gy < size; gy += 1) {
+      const wy = this.mask.maskToWorldCoord(gy);
+      const dy = wy - from.y;
+      const rowOffset = gy * size;
+      for (let gx = 0; gx < size; gx += 1) {
+        if (owners[rowOffset + gx] !== ownerId) {
+          continue;
+        }
+        const wx = this.mask.maskToWorldCoord(gx);
+        const dx = wx - from.x;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          bestX = wx;
+          bestY = wy;
+          found = true;
+        }
+      }
+    }
+
+    return found ? { x: bestX, y: bestY } : null;
   }
 
   private eliminatePlayer(player: PlayerState): void {

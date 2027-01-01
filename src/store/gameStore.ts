@@ -30,7 +30,7 @@ interface GameStoreState {
 export const useGameStore = create<GameStoreState>((set) => ({
   playerName: "Player 1",
   playerColor: PLAYER_PALETTES[0].color,
-  bestPercentage: 42.8,
+  bestPercentage: 0,
   soundEnabled: true,
   snapshot: INITIAL_SNAPSHOT,
   setPlayerName: (playerName) => set({ playerName }),

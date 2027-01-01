@@ -7,8 +7,11 @@ export const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background.main,
   },
-  container: {
+  keyboardView: {
     flex: 1,
+  },
+  container: {
+    flexGrow: 1,
     paddingHorizontal: wp(5),
     paddingTop: hp(1.5),
     paddingBottom: hp(3),

@@ -71,6 +71,7 @@ function hexToRgb(hex: string): [number, number, number] {
 }
 
 interface TrailRibbon {
+  capacity: number;
   positions: Float32Array;
   geo: THREE.BufferGeometry;
   posAttr: THREE.BufferAttribute;
@@ -84,7 +85,8 @@ interface TrailRibbon {
 }
 
 function createTrailRibbon(parent: THREE.Group): TrailRibbon {
-  const positions = new Float32Array(MAX_TRAIL_VERTICES * 3);
+  const capacity = MAX_TRAIL_VERTICES;
+  const positions = new Float32Array(capacity * 3);
   const geo = new THREE.BufferGeometry();
   const posAttr = new THREE.BufferAttribute(positions, 3);
   posAttr.setUsage(THREE.DynamicDrawUsage);
@@ -101,7 +103,7 @@ function createTrailRibbon(parent: THREE.Group): TrailRibbon {
   mesh.frustumCulled = false;
   parent.add(mesh);
 
-  const shadowPositions = new Float32Array(MAX_TRAIL_VERTICES * 3);
+  const shadowPositions = new Float32Array(capacity * 3);
   const shadowGeo = new THREE.BufferGeometry();
   const shadowAttr = new THREE.BufferAttribute(shadowPositions, 3);
   shadowAttr.setUsage(THREE.DynamicDrawUsage);
@@ -119,6 +121,7 @@ function createTrailRibbon(parent: THREE.Group): TrailRibbon {
   parent.add(shadowMesh);
 
   return {
+    capacity,
     positions,
     geo,
     posAttr,
@@ -130,6 +133,27 @@ function createTrailRibbon(parent: THREE.Group): TrailRibbon {
     shadowMat,
     shadowMesh,
   };
+}
+
+function ensureRibbonCapacity(ribbon: TrailRibbon, requiredVerts: number): void {
+  if (requiredVerts <= ribbon.capacity) {
+    return;
+  }
+  let nextCapacity = ribbon.capacity;
+  while (nextCapacity < requiredVerts) {
+    nextCapacity *= 2;
+  }
+
+  ribbon.capacity = nextCapacity;
+  ribbon.positions = new Float32Array(nextCapacity * 3);
+  ribbon.posAttr = new THREE.BufferAttribute(ribbon.positions, 3);
+  ribbon.posAttr.setUsage(THREE.DynamicDrawUsage);
+  ribbon.geo.setAttribute("position", ribbon.posAttr);
+
+  ribbon.shadowPositions = new Float32Array(nextCapacity * 3);
+  ribbon.shadowAttr = new THREE.BufferAttribute(ribbon.shadowPositions, 3);
+  ribbon.shadowAttr.setUsage(THREE.DynamicDrawUsage);
+  ribbon.shadowGeo.setAttribute("position", ribbon.shadowAttr);
 }
 
 function disposeTrailRibbon(ribbon: TrailRibbon): void {
@@ -333,12 +357,9 @@ export function createArenaRenderer(
 
       let vIdx = 0;
       const segCount = combinedPoints.length - 1;
+      ensureRibbonCapacity(ribbon, segCount * 6);
 
       for (let i = 0; i < segCount; i += 1) {
-        if (vIdx + 6 > MAX_TRAIL_VERTICES) {
-          break;
-        }
-
         const p0 = combinedPoints[i];
         const p1 = combinedPoints[i + 1];
         const dx = p1.x - p0.x;

@@ -94,9 +94,31 @@ export function createPlayerModel(
 
   let disposed = false;
   let glbScene: THREE.Object3D | null = null;
+  let latestColor = initialColor;
+  const tintedBodyMaterials: THREE.MeshStandardMaterial[] = [];
   let currentX = 0;
   let currentZ = 0;
   let currentYaw = DIRECTION_YAW.right;
+
+  const isBodyTintMaterial = (mat: THREE.Material): mat is THREE.MeshStandardMaterial => {
+    if (!(mat instanceof THREE.MeshStandardMaterial)) {
+      return false;
+    }
+    const { r, g, b } = mat.color;
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const saturation = maxC > 0 ? (maxC - minC) / maxC : 0;
+    // Skip very dark colors (eyes/pupils) and desaturated/white materials
+    if (maxC < 0.25 || saturation < 0.2) {
+      return false;
+    }
+    // Preserve warm yellow/gold/orange decorations (crowns/beaks/crests)
+    const isWarmAccent = r > 0.7 && g > 0.45 && b < 0.35;
+    if (isWarmAccent) {
+      return false;
+    }
+    return true;
+  };
 
   const loadGlb = async () => {
     try {
@@ -140,6 +162,24 @@ export function createPlayerModel(
           model.position.y -= scaledBox.min.y - 0.05;
 
           glbScene = model;
+          tintedBodyMaterials.length = 0;
+          const seenMats = new Set<THREE.Material>();
+          model.traverse((child) => {
+            if (!(child instanceof THREE.Mesh)) {
+              return;
+            }
+            const mats = Array.isArray(child.material)
+              ? child.material
+              : [child.material];
+            for (let i = 0; i < mats.length; i += 1) {
+              const mat = mats[i];
+              if (!seenMats.has(mat) && isBodyTintMaterial(mat)) {
+                seenMats.add(mat);
+                tintedBodyMaterials.push(mat);
+                mat.color.set(latestColor);
+              }
+            }
+          });
           root.remove(fallback.group);
           root.add(model);
         },
@@ -190,7 +230,14 @@ export function createPlayerModel(
       applyPose(worldX, worldZ, DIRECTION_YAW[direction], timeSec, instant);
     },
     setColor: (hex: string) => {
+      if (latestColor === hex) {
+        return;
+      }
+      latestColor = hex;
       fallback.bodyMaterial.color.set(hex);
+      for (let i = 0; i < tintedBodyMaterials.length; i += 1) {
+        tintedBodyMaterials[i].color.set(hex);
+      }
     },
     dispose: () => {
       disposed = true;

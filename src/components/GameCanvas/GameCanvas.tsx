@@ -173,6 +173,19 @@ export function GameCanvas({
           return;
         }
 
+        const nextWidth = gl.drawingBufferWidth;
+        const nextHeight = gl.drawingBufferHeight;
+        if (
+          nextWidth > 0 &&
+          nextHeight > 0 &&
+          (nextWidth !== sceneCtx.width || nextHeight !== sceneCtx.height)
+        ) {
+          sceneCtx.width = nextWidth;
+          sceneCtx.height = nextHeight;
+          sceneCtx.renderer.setSize(nextWidth, nextHeight, false);
+          cameraRig.resize(nextWidth, nextHeight);
+        }
+
         const now = Date.now();
         const rawDt =
           lastFrameTimeRef.current > 0
