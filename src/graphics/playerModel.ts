@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { Asset } from "expo-asset";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Direction } from "@/types";
 import playerHeroAsset from "../../assets/models/cube-player.glb";
 import chickenHeroAsset from "../../assets/models/cube-chicken.glb";
+import chickenTextureAsset from "../../assets/textures/cube-chicken.jpg";
+import { parseGlbGeometry } from "./glbLoader";
 
 export interface PlayerModelHandle {
   group: THREE.Group;
@@ -86,7 +87,8 @@ function createFallbackAvatar(hexColor: string): {
  */
 export function createPlayerModel(
   initialColor: string,
-  modelAsset: number = playerHeroAsset
+  modelAsset: number = playerHeroAsset,
+  textureAsset?: number
 ): PlayerModelHandle {
   const root = new THREE.Group();
   const fallback = createFallbackAvatar(initialColor);
@@ -94,6 +96,7 @@ export function createPlayerModel(
 
   let disposed = false;
   let glbScene: THREE.Object3D | null = null;
+  let loadedTexture: THREE.Texture | null = null;
   let latestColor = initialColor;
   const tintedBodyMaterials: THREE.MeshStandardMaterial[] = [];
   let currentX = 0;
@@ -120,75 +123,159 @@ export function createPlayerModel(
     return true;
   };
 
+  const readUriAsArrayBuffer = async (uri: string): Promise<ArrayBuffer> => {
+    try {
+      const response = await fetch(uri);
+      if (response.ok) {
+        return await response.arrayBuffer();
+      }
+    } catch {
+      // Fallback to XMLHttpRequest for file:// URIs on Android Hermes
+    }
+
+    return new Promise<ArrayBuffer>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", uri, true);
+      xhr.responseType = "arraybuffer";
+      xhr.onload = () => {
+        if (xhr.response instanceof ArrayBuffer) {
+          resolve(xhr.response);
+        } else {
+          reject(new Error("Empty GLB ArrayBuffer response"));
+        }
+      };
+      xhr.onerror = () => reject(new Error(`Failed to read GLB URI: ${uri}`));
+      xhr.send();
+    });
+  };
+
   const loadGlb = async () => {
     try {
       const asset = Asset.fromModule(modelAsset);
       if (!asset.downloaded) {
         await asset.downloadAsync();
       }
-      const uri = asset.localUri ?? asset.uri;
-      if (!uri || disposed) {
-        return;
-      }
-
-      const response = await fetch(uri);
-      const buffer = await response.arrayBuffer();
       if (disposed) {
         return;
       }
 
-      const loader = new GLTFLoader();
-      loader.parse(
-        buffer,
-        "",
-        (gltf) => {
+      // Prefer asset.uri (HTTP URL in Expo Go dev mode) because Android's
+      // fetch/XHR can fail on Expo Go cache file:// URIs containing %2540.
+      const candidates = [asset.uri, asset.localUri].filter(
+        (u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx
+      );
+      if (candidates.length === 0) {
+        return;
+      }
+
+      let buffer: ArrayBuffer | null = null;
+      let lastError: unknown = null;
+      for (let i = 0; i < candidates.length; i += 1) {
+        try {
+          buffer = await readUriAsArrayBuffer(candidates[i]);
+          break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      if (!buffer) {
+        throw lastError ?? new Error("Failed to read GLB asset");
+      }
+      if (disposed) {
+        return;
+      }
+
+      // Load optional extracted JPEG texture natively via expo-gl localUri
+      if (textureAsset !== undefined) {
+        try {
+          const texAsset = Asset.fromModule(textureAsset);
+          if (!texAsset.downloaded) {
+            await texAsset.downloadAsync();
+          }
           if (disposed) {
             return;
           }
-          const model = gltf.scene;
-          const box = new THREE.Box3().setFromObject(model);
-          const size = new THREE.Vector3();
-          box.getSize(size);
-          const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-          const scale = 1.15 / maxDim;
-          model.scale.setScalar(scale);
-
-          // Recompute bounds after scaling so model rests cleanly on y = 0.05
-          const scaledBox = new THREE.Box3().setFromObject(model);
-          const center = new THREE.Vector3();
-          scaledBox.getCenter(center);
-          model.position.x -= center.x;
-          model.position.z -= center.z;
-          model.position.y -= scaledBox.min.y - 0.05;
-
-          glbScene = model;
-          tintedBodyMaterials.length = 0;
-          const seenMats = new Set<THREE.Material>();
-          model.traverse((child) => {
-            if (!(child instanceof THREE.Mesh)) {
-              return;
-            }
-            const mats = Array.isArray(child.material)
-              ? child.material
-              : [child.material];
-            for (let i = 0; i < mats.length; i += 1) {
-              const mat = mats[i];
-              if (!seenMats.has(mat) && isBodyTintMaterial(mat)) {
-                seenMats.add(mat);
-                tintedBodyMaterials.push(mat);
-                mat.color.set(latestColor);
-              }
-            }
-          });
-          root.remove(fallback.group);
-          root.add(model);
-        },
-        () => {
-          // Keep procedural fallback avatar if GLB parsing fails
+          const localUri = texAsset.localUri ?? texAsset.uri;
+          if (localUri) {
+            const tex = new THREE.Texture();
+            tex.image = {
+              localUri,
+              width: texAsset.width ?? 1024,
+              height: texAsset.height ?? 1024,
+            };
+            tex.flipY = false;
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.generateMipmaps = false;
+            tex.minFilter = THREE.LinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+            tex.needsUpdate = true;
+            loadedTexture = tex;
+          }
+        } catch (texErr) {
+          console.warn("[playerModel] Failed to load texture:", texErr);
         }
-      );
-    } catch {
-      // Keep procedural fallback avatar if asset fetch fails
+      }
+
+      if (disposed) {
+        loadedTexture?.dispose();
+        loadedTexture = null;
+        return;
+      }
+
+      const model = parseGlbGeometry(buffer, latestColor);
+      if (disposed) {
+        return;
+      }
+
+      const box = new THREE.Box3().setFromObject(model);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+      const scale = 1.15 / maxDim;
+      model.scale.setScalar(scale);
+
+      // Recompute bounds after scaling so model rests cleanly on y = 0.05
+      const scaledBox = new THREE.Box3().setFromObject(model);
+      const center = new THREE.Vector3();
+      scaledBox.getCenter(center);
+      model.position.x -= center.x;
+      model.position.z -= center.z;
+      model.position.y -= scaledBox.min.y - 0.05;
+
+      glbScene = model;
+      tintedBodyMaterials.length = 0;
+      const seenMats = new Set<THREE.Material>();
+      model.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) {
+          return;
+        }
+        const mats = Array.isArray(child.material)
+          ? child.material
+          : [child.material];
+        for (let i = 0; i < mats.length; i += 1) {
+          const mat = mats[i];
+          if (!(mat instanceof THREE.MeshStandardMaterial)) {
+            continue;
+          }
+          if (loadedTexture) {
+            // Preserve the exact painted JPEG colors/eyes when textured
+            mat.map = loadedTexture;
+            mat.color.set(0xffffff);
+            mat.roughness = 0.65;
+            mat.metalness = 0.04;
+            mat.needsUpdate = true;
+          } else if (!seenMats.has(mat) && isBodyTintMaterial(mat)) {
+            seenMats.add(mat);
+            tintedBodyMaterials.push(mat);
+            mat.color.set(latestColor);
+          }
+        }
+      });
+      root.remove(fallback.group);
+      root.add(model);
+    } catch (error) {
+      console.warn("[playerModel] Failed to load GLB:", error);
     }
   };
 
@@ -242,6 +329,8 @@ export function createPlayerModel(
     dispose: () => {
       disposed = true;
       fallback.dispose();
+      loadedTexture?.dispose();
+      loadedTexture = null;
       if (glbScene) {
         glbScene.traverse((child) => {
           if (child instanceof THREE.Mesh) {
@@ -263,5 +352,5 @@ export function createPlayerModel(
  * Creates the AI bot avatar loaded from `assets/models/cube-chicken.glb`.
  */
 export function createBotModel(initialColor: string): PlayerModelHandle {
-  return createPlayerModel(initialColor, chickenHeroAsset);
+  return createPlayerModel(initialColor, chickenHeroAsset, chickenTextureAsset);
 }

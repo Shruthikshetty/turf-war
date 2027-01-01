@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,6 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
+import { getCharacterById } from "@/constants";
 import { DEFAULT_GAME_CONFIG, PLAYER_PALETTES } from "@/core";
 import { useGameStore } from "@/store";
 import { styles } from "./LobbyScreen.style";
@@ -22,13 +24,19 @@ const LOCKED_SLOTS = [
 export function LobbyScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
+  const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const soundEnabled = useGameStore((s) => s.soundEnabled);
   const setPlayerName = useGameStore((s) => s.setPlayerName);
   const setPlayerColor = useGameStore((s) => s.setPlayerColor);
   const toggleSound = useGameStore((s) => s.toggleSound);
 
+  const selectedCharacter = getCharacterById(selectedCharacterId);
   const [showColorPicker, setShowColorPicker] = useState(false);
+
+  const handleOpenCharacters = () => {
+    router.push("/characters" as Href);
+  };
 
   const handlePlayNow = () => {
     const trimmed = playerName.trim();
@@ -130,14 +138,30 @@ export function LobbyScreen() {
 
           {/* Slot 1: Active */}
           <View style={[styles.slotActive, { borderColor: playerColor }]}>
-            <View
-              style={[styles.avatarBox, { backgroundColor: playerColor }]}
+            <Pressable
+              onPress={handleOpenCharacters}
+              accessibilityLabel="Change character"
+              style={({ pressed }) => [
+                styles.avatarBox,
+                { backgroundColor: playerColor },
+                pressed && styles.avatarBoxPressed,
+              ]}
             >
-              <View style={styles.avatarEyes}>
-                <View style={styles.avatarEye} />
-                <View style={styles.avatarEye} />
+              {selectedCharacter.previewImage ? (
+                <Image
+                  source={selectedCharacter.previewImage}
+                  style={styles.avatarImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Text style={styles.avatarInitial}>
+                  {selectedCharacter.name.charAt(0).toUpperCase()}
+                </Text>
+              )}
+              <View style={styles.avatarEditBadge}>
+                <Text style={styles.avatarEditIcon}>✎</Text>
               </View>
-            </View>
+            </Pressable>
 
             <View style={styles.slotActiveContent}>
               <View style={styles.inputWrapper}>

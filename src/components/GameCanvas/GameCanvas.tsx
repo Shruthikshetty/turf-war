@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { PanResponder, View } from "react-native";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
+import { getCharacterById, type CharacterId } from "@/constants";
 import type { GameEngine } from "@/core";
 import {
   createArenaRenderer,
@@ -16,6 +17,7 @@ import { styles } from "./GameCanvas.style";
 interface GameCanvasProps {
   engineRef: MutableRefObject<GameEngine>;
   resetSignal: number;
+  selectedCharacterId: CharacterId;
   onAngleChange: (angleRad: number) => void;
   onSnapshot: (snapshot: GameSnapshot) => void;
 }
@@ -26,6 +28,7 @@ const MAX_JOYSTICK_RADIUS = 56;
 export function GameCanvas({
   engineRef,
   resetSignal,
+  selectedCharacterId,
   onAngleChange,
   onSnapshot,
 }: GameCanvasProps) {
@@ -118,12 +121,13 @@ export function GameCanvas({
       );
       const localPlayer = engine.getLocalPlayer();
       const playerModels = new Map<OwnerId, PlayerModelHandle>();
+      const localChar = getCharacterById(selectedCharacterId);
 
       for (let i = 0; i < engine.players.length; i += 1) {
         const p = engine.players[i];
         const model = p.isBot
           ? createBotModel(p.color)
-          : createPlayerModel(p.color);
+          : createPlayerModel(p.color, localChar.modelAsset, localChar.textureAsset);
         playerModels.set(p.id, model);
         sceneCtx.scene.add(model.group);
       }
@@ -238,7 +242,7 @@ export function GameCanvas({
 
       frameIdRef.current = requestAnimationFrame(renderLoop);
     },
-    [engineRef, onSnapshot]
+    [engineRef, onSnapshot, selectedCharacterId]
   );
 
   return (

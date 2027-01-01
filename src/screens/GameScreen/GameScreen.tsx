@@ -10,6 +10,7 @@ import { styles } from "./GameScreen.style";
 export function GameScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
+  const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const snapshot = useGameStore((s) => s.snapshot);
   const setSnapshot = useGameStore((s) => s.setSnapshot);
@@ -74,6 +75,7 @@ export function GameScreen() {
       <GameCanvas
         engineRef={engineRef as React.MutableRefObject<GameEngine>}
         resetSignal={resetSignal}
+        selectedCharacterId={selectedCharacterId}
         onAngleChange={handleAngleChange}
         onSnapshot={handleSnapshot}
       />

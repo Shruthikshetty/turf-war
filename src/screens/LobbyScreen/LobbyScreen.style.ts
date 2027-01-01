@@ -206,15 +206,36 @@ export const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: "rgba(255, 255, 255, 0.35)",
   },
-  avatarEyes: {
-    flexDirection: "row",
-    gap: wp(2.2),
+  avatarBoxPressed: {
+    transform: [{ scale: 0.95 }],
   },
-  avatarEye: {
-    width: wp(2.2),
-    height: wp(2.8),
-    borderRadius: wp(1),
-    backgroundColor: colors.ink,
+  avatarImage: {
+    width: "100%",
+    height: "100%",
+    borderRadius: wp(3.3),
+  },
+  avatarInitial: {
+    fontSize: rf(24),
+    fontWeight: "900",
+    color: colors.ink,
+  },
+  avatarEditBadge: {
+    position: "absolute",
+    right: -wp(1.6),
+    bottom: -wp(1.6),
+    width: wp(6),
+    height: wp(6),
+    borderRadius: wp(3),
+    backgroundColor: colors.accent,
+    borderWidth: 2,
+    borderColor: colors.surface.active,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarEditIcon: {
+    fontSize: rf(11),
+    fontWeight: "900",
+    color: colors.ink,
   },
   slotActiveContent: {
     flex: 1,
