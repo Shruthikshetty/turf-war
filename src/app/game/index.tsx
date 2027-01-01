@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { GameCanvas, GameOverModal, HudOverlay } from "@/components";
-import { DEFAULT_GAME_CONFIG, GameEngine } from "@/core";
+import { GameEngine } from "@/core";
 import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
-import { useGameStore } from "@/store";
+import { getLevelFromXp, useGameStore } from "@/store";
 import type { GameSnapshot } from "@/types";
 import { styles } from "@/styles/game.style";
 
@@ -14,6 +14,8 @@ export default function GameScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
+  const matchSize = useGameStore((s) => s.matchSize);
+  const xp = useGameStore((s) => s.xp);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const lastMatchCoins = useGameStore((s) => s.lastMatchCoins);
   const snapshot = useGameStore((s) => s.snapshot);
@@ -41,7 +43,10 @@ export default function GameScreen() {
       );
     }
     return new GameEngine(
-      { botCount: DEFAULT_GAME_CONFIG.botCount },
+      {
+        botCount: matchSize === 4 ? 3 : 1,
+        botDifficultyLevel: getLevelFromXp(xp),
+      },
       { name: playerName, color: playerColor }
     );
   });

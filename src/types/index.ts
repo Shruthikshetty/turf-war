@@ -1,4 +1,6 @@
 export type {
+  BotPersonality,
+  BotPersonalityConfig,
   CellState,
   Direction,
   GameConfig,
@@ -6,7 +8,9 @@ export type {
   GameStatus,
   GridPosition,
   LeaderboardEntry,
+  MatchSize,
   OwnerId,
   PlayerState,
+  TeamId,
   Vec2,
 } from "./game";

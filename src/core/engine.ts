@@ -6,9 +6,17 @@ import type {
   LeaderboardEntry,
   OwnerId,
   PlayerState,
+  TeamId,
   Vec2,
 } from "@/types";
 import {
+  computeBotTargetAngle,
+  createBotBrain,
+  pickRandomPersonality,
+  type BotBrain,
+} from "./botAi";
+import {
+  BOT_NAMES,
   DEFAULT_GAME_CONFIG,
   PLAYER_PALETTES,
   RESPAWN_DELAY_SEC,
@@ -45,14 +53,6 @@ const DIRECTION_ANGLES: Record<Direction, number> = {
   up: -Math.PI / 2,
 };
 
-interface BotBrain {
-  phase: "expand" | "curve" | "return";
-  timer: number;
-  curveDir: 1 | -1;
-  homeAnchor: Vec2;
-  outAngle: number;
-}
-
 export interface PlayerCustomization {
   name?: string;
   color?: string;
@@ -81,6 +81,45 @@ export interface RemotePlayerSnapshot {
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+function generateSpawnPoints(
+  count: number,
+  arenaRadius: number,
+  spawnRadius: number,
+): Vec2[] {
+  const safeCount = Math.max(1, count);
+  const baseRadius = Math.min(
+    arenaRadius - spawnRadius - 2.5,
+    Math.max(spawnRadius * 3.1, arenaRadius * 0.56),
+  );
+  const baseAngle = Math.random() * Math.PI * 2;
+  const angleStep = (Math.PI * 2) / safeCount;
+  const points: Vec2[] = [];
+
+  for (let i = 0; i < safeCount; i += 1) {
+    const jitterAngle = (Math.random() - 0.5) * angleStep * 0.24;
+    const jitterRadius = (Math.random() - 0.5) * 2.2;
+    const angle = baseAngle + i * angleStep + jitterAngle;
+    const radius = Math.max(
+      spawnRadius + 2.5,
+      Math.min(arenaRadius - spawnRadius - 2.0, baseRadius + jitterRadius),
+    );
+    points.push({
+      x: round2(Math.cos(angle) * radius),
+      y: round2(Math.sin(angle) * radius),
+    });
+  }
+
+  // Shuffle so player 1 doesn't always take the same slot
+  for (let i = points.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = points[i];
+    points[i] = points[j];
+    points[j] = tmp;
+  }
+
+  return points;
 }
 
 /** Canonical rounded/sampled polygon so host and clients rasterize identical geometry. */
@@ -207,12 +246,14 @@ export class GameEngine {
     this.timeRemainingSec = this.config.matchDurationSec;
     this.lastDisplayedSecond = Math.ceil(this.timeRemainingSec);
 
-    const spawnPoints: Vec2[] = [
-      { x: -6, y: 0 },
-      { x: 6, y: 0 },
-      { x: 0, y: -6 },
-      { x: 0, y: 6 },
-    ];
+    const totalSlots = this.humanRoster?.length
+      ? this.humanRoster.length
+      : Math.min(1 + botCount, PLAYER_PALETTES.length);
+    const spawnPoints = generateSpawnPoints(
+      totalSlots,
+      this.config.arenaRadius,
+      spawnRadius,
+    );
 
     if (this.humanRoster && this.humanRoster.length > 0) {
       const usedColors = new Set<string>();
@@ -262,13 +303,10 @@ export class GameEngine {
         });
 
         if (spec.isBot) {
-          this.botBrains.set(spec.id, {
-            phase: "expand",
-            timer: 1.4,
-            curveDir: 1,
-            homeAnchor: { x: spawn.x, y: spawn.y },
-            outAngle: normalizeAngle(startAngle + 0.35),
-          });
+          this.botBrains.set(
+            spec.id,
+            createBotBrain(spawn, startAngle, pickRandomPersonality()),
+          );
         }
       }
 
@@ -278,6 +316,9 @@ export class GameEngine {
     }
 
     const totalPlayers = Math.min(1 + botCount, PLAYER_PALETTES.length);
+    const isTeamMode = totalPlayers >= 4;
+    const enemyNames = BOT_NAMES.slice(1);
+
     for (let i = 0; i < totalPlayers; i += 1) {
       const palette = PLAYER_PALETTES[i];
       const spawn = spawnPoints[i];
@@ -290,6 +331,10 @@ export class GameEngine {
       );
 
       const isLocal = i === 0;
+      const isAllyBot = isTeamMode && i === 1;
+      const teamId: TeamId = isLocal || isAllyBot ? 1 : 2;
+      const startAngle = Math.atan2(-spawn.y, -spawn.x);
+
       const color =
         isLocal && this.localCustomization.color
           ? this.localCustomization.color
@@ -300,37 +345,42 @@ export class GameEngine {
           : isLocal && this.localCustomization.color
             ? this.localCustomization.color
             : palette.trailColor;
+      const botName = isAllyBot
+        ? BOT_NAMES[0]
+        : enemyNames[(i - 1) % enemyNames.length];
       const name =
         isLocal && this.localCustomization.name
           ? this.localCustomization.name
-          : palette.name;
+          : isLocal
+            ? palette.name
+            : botName;
+      const botPersonality = isLocal ? undefined : pickRandomPersonality();
 
       this.players.push({
         id: palette.id,
-        name: isLocal ? name : "Chicken",
+        name,
         color,
         trailColor,
         isBot: !isLocal,
         isAlive: true,
+        teamId,
+        botPersonality,
         position: { x: spawn.x, y: spawn.y },
-        angle: isLocal ? 0 : Math.PI,
-        targetAngle: isLocal ? 0 : Math.PI,
+        angle: startAngle,
+        targetAngle: startAngle,
         isOutside: false,
         trail: [],
         ownedCount,
         kills: 0,
-        direction: isLocal ? "right" : "left",
-        nextDirection: isLocal ? "right" : "left",
+        direction: angleToDirection(startAngle),
+        nextDirection: angleToDirection(startAngle),
       });
 
-      if (!isLocal) {
-        this.botBrains.set(palette.id, {
-          phase: "expand",
-          timer: 1.4,
-          curveDir: 1,
-          homeAnchor: { x: spawn.x, y: spawn.y },
-          outAngle: Math.PI * 0.65,
-        });
+      if (!isLocal && botPersonality) {
+        this.botBrains.set(
+          palette.id,
+          createBotBrain(spawn, startAngle, botPersonality),
+        );
       }
     }
 
@@ -562,7 +612,10 @@ export class GameEngine {
           victim.id === player.id ||
           !victim.isAlive ||
           !victim.isOutside ||
-          victim.trail.length < 2
+          victim.trail.length < 2 ||
+          (victim.teamId !== undefined &&
+            player.teamId !== undefined &&
+            victim.teamId === player.teamId)
         ) {
           continue;
         }
@@ -667,65 +720,17 @@ export class GameEngine {
       return;
     }
 
-    brain.timer -= dt;
-    const distFromCenter = Math.hypot(bot.position.x, bot.position.y);
-    const nearWall = distFromCenter > maxRadius - 2.6;
-
-    if (!bot.isOutside) {
-      // Save a reliable home anchor inside own red territory while heading out
-      brain.homeAnchor.x = bot.position.x;
-      brain.homeAnchor.y = bot.position.y;
-
-      if (brain.phase === "return" || brain.timer <= 0) {
-        brain.phase = "expand";
-        brain.timer = 1.6 + Math.random() * 0.9;
-        brain.curveDir = Math.random() < 0.5 ? 1 : -1;
-        // Pick an outward direction biased gently back toward the arena center
-        const toCenter = Math.atan2(-bot.position.y, -bot.position.x);
-        const spread = (Math.random() - 0.5) * 2.2;
-        brain.outAngle = normalizeAngle(toCenter + spread);
-      }
-
-      bot.targetAngle = brain.outAngle;
-    } else if (brain.phase === "expand") {
-      bot.targetAngle = brain.outAngle;
-      if (brain.timer <= 0 || nearWall) {
-        brain.phase = "curve";
-        brain.timer = 1.0 + Math.random() * 0.55;
-      }
-    } else if (brain.phase === "curve") {
-      // Gentle smooth arc to form a clean little loop before returning home
-      bot.targetAngle = normalizeAngle(bot.angle + brain.curveDir * 1.65 * dt);
-      if (brain.timer <= 0 || nearWall) {
-        brain.phase = "return";
-        brain.timer = 4.0;
-      }
-    } else {
-      // Revalidate return anchor in case the local player captured it
-      const anchorOwner = this.mask.getOwnerAt(
-        brain.homeAnchor.x,
-        brain.homeAnchor.y,
-      );
-      if (anchorOwner !== bot.id || brain.timer <= 0) {
-        const nearest = this.findNearestOwnedPoint(bot.id, bot.position);
-        if (nearest) {
-          brain.homeAnchor.x = nearest.x;
-          brain.homeAnchor.y = nearest.y;
-          brain.timer = 4.0;
-        } else {
-          // Bot has no remaining territory — steer gently toward the center
-          bot.targetAngle = Math.atan2(-bot.position.y, -bot.position.x);
-          return;
-        }
-      }
-
-      // Steer smoothly back into the red home territory to close & claim the loop!
-      const backAngle = Math.atan2(
-        brain.homeAnchor.y - bot.position.y,
-        brain.homeAnchor.x - bot.position.x,
-      );
-      bot.targetAngle = backAngle;
-    }
+    bot.targetAngle = computeBotTargetAngle({
+      bot,
+      brain,
+      players: this.players,
+      mask: this.mask,
+      dt,
+      maxRadius,
+      difficultyLevel: this.config.botDifficultyLevel ?? 1,
+      findNearestOwnedPoint: (ownerId, from) =>
+        this.findNearestOwnedPoint(ownerId, from),
+    });
   }
 
   private findNearestOwnedPoint(ownerId: OwnerId, from: Vec2): Vec2 | null {
@@ -847,13 +852,12 @@ export class GameEngine {
     player.nextDirection = angleToDirection(startAngle);
 
     if (player.isBot) {
-      this.botBrains.set(player.id, {
-        phase: "expand",
-        timer: 1.4,
-        curveDir: Math.random() < 0.5 ? 1 : -1,
-        homeAnchor: { x: spawn.x, y: spawn.y },
-        outAngle: normalizeAngle(startAngle + 0.35),
-      });
+      const nextPersonality = pickRandomPersonality();
+      player.botPersonality = nextPersonality;
+      this.botBrains.set(
+        player.id,
+        createBotBrain(spawn, startAngle, nextPersonality),
+      );
     }
   }
 
@@ -871,6 +875,7 @@ export class GameEngine {
       rank: index + 1,
       isLocalPlayer: player.id === this.localPlayerId,
       isAlive: player.isAlive,
+      teamId: player.teamId,
     }));
 
     const localEntry = leaderboard.find((entry) => entry.isLocalPlayer);

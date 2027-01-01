@@ -3,6 +3,31 @@ export type Direction = "up" | "down" | "left" | "right";
 /** 0 = neutral, 1 = local player, 2+ = bots */
 export type OwnerId = number;
 
+export type TeamId = 1 | 2;
+
+export type MatchSize = 2 | 4;
+
+export type BotPersonality =
+  | "hunter"
+  | "expander"
+  | "defender"
+  | "opportunist";
+
+export interface BotPersonalityConfig {
+  id: BotPersonality;
+  expandMinSec: number;
+  expandMaxSec: number;
+  curveMinSec: number;
+  curveMaxSec: number;
+  curveTurnRate: number;
+  huntRadius: number;
+  dangerRadius: number;
+  maxTrailPoints: number;
+  reactionMinSec: number;
+  reactionMaxSec: number;
+  mistakeChance: number;
+}
+
 export type GameStatus = "idle" | "playing" | "gameover";
 
 export interface Vec2 {
@@ -27,6 +52,8 @@ export interface PlayerState {
   trailColor: string;
   isBot: boolean;
   isAlive: boolean;
+  teamId?: TeamId;
+  botPersonality?: BotPersonality;
   /** World-space position on the circular XZ plane (y maps to Z). */
   position: Vec2;
   /** Current heading angle in radians (0 = +X right, PI/2 = +Z down). */
@@ -56,6 +83,7 @@ export interface LeaderboardEntry {
   rank: number;
   isLocalPlayer: boolean;
   isAlive: boolean;
+  teamId?: TeamId;
 }
 
 export interface GameConfig {
@@ -71,8 +99,10 @@ export interface GameConfig {
   turnSpeed: number;
   /** Minimum distance between consecutive trail polyline vertices. */
   trailStep: number;
-  /** Number of AI bot opponents (0 = solo sandbox). */
+  /** Number of AI bot opponents (0 = solo sandbox, 1 = 1v1, 3 = 2v2). */
   botCount: number;
+  /** Optional player level used to smoothly scale bot reaction speed & aggression. */
+  botDifficultyLevel?: number;
   /** Match duration in seconds before round ends (default 180 = 3 min). */
   matchDurationSec: number;
   neutralColor: string;

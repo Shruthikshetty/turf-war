@@ -17,7 +17,7 @@ import {
   XP_PER_LEVEL,
   XP_PER_WIN,
 } from "@/core";
-import type { GameSnapshot } from "@/types";
+import type { GameSnapshot, MatchSize } from "@/types";
 import { appStorage } from "./storage";
 
 export function getLevelFromXp(xp: number): number {
@@ -39,6 +39,7 @@ interface GameStoreState {
   playerColor: string;
   selectedCharacterId: CharacterId;
   unlockedCharacterIds: CharacterId[];
+  matchSize: MatchSize;
   bestPercentage: number;
   coins: number;
   xp: number;
@@ -48,6 +49,7 @@ interface GameStoreState {
   setPlayerName: (name: string) => void;
   setPlayerColor: (color: string) => void;
   setSelectedCharacterId: (id: CharacterId) => void;
+  setMatchSize: (size: MatchSize) => void;
   unlockCharacter: (id: CharacterId) => boolean;
   toggleSound: () => void;
   setSnapshot: (next: GameSnapshot) => void;
@@ -67,6 +69,7 @@ export const useGameStore = create<GameStoreState>()(
       playerColor: PLAYER_PALETTES[0].color,
       selectedCharacterId: DEFAULT_CHARACTER_ID,
       unlockedCharacterIds: [DEFAULT_CHARACTER_ID],
+      matchSize: 4,
       bestPercentage: 0,
       coins: 0,
       xp: 0,
@@ -82,6 +85,7 @@ export const useGameStore = create<GameStoreState>()(
             getCharacterById(selectedCharacterId).price === 0;
           return isUnlocked ? { selectedCharacterId } : state;
         }),
+      setMatchSize: (matchSize) => set({ matchSize }),
       unlockCharacter: (id) => {
         const state = get();
         const character = getCharacterById(id);
@@ -157,13 +161,28 @@ export const useGameStore = create<GameStoreState>()(
     }),
     {
       name: "turf-war-player",
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => appStorage),
+      migrate: (persistedState) => {
+        const state = (persistedState ?? {}) as Partial<GameStoreState>;
+        const unlocked =
+          Array.isArray(state.unlockedCharacterIds) &&
+          state.unlockedCharacterIds.length > 0
+            ? state.unlockedCharacterIds
+            : [DEFAULT_CHARACTER_ID];
+        return {
+          ...state,
+          unlockedCharacterIds: unlocked,
+          matchSize: state.matchSize === 2 || state.matchSize === 4 ? state.matchSize : 4,
+          xp: typeof state.xp === "number" ? state.xp : 0,
+        } as GameStoreState;
+      },
       partialize: (state) => ({
         playerName: state.playerName,
         playerColor: state.playerColor,
         selectedCharacterId: state.selectedCharacterId,
         unlockedCharacterIds: state.unlockedCharacterIds,
+        matchSize: state.matchSize,
         bestPercentage: state.bestPercentage,
         coins: state.coins,
         xp: state.xp,

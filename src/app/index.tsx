@@ -19,6 +19,7 @@ export default function LobbyScreen() {
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const unlockedCharacterIds = useGameStore((s) => s.unlockedCharacterIds);
+  const matchSize = useGameStore((s) => s.matchSize);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const coins = useGameStore((s) => s.coins);
   const xp = useGameStore((s) => s.xp);
@@ -26,6 +27,7 @@ export default function LobbyScreen() {
   const setPlayerName = useGameStore((s) => s.setPlayerName);
   const setPlayerColor = useGameStore((s) => s.setPlayerColor);
   const setSelectedCharacterId = useGameStore((s) => s.setSelectedCharacterId);
+  const setMatchSize = useGameStore((s) => s.setMatchSize);
   const toggleSound = useGameStore((s) => s.toggleSound);
 
   const [isEditingName, setIsEditingName] = useState(false);
@@ -78,8 +80,7 @@ export default function LobbyScreen() {
     router.push("/game" as Href);
   };
 
-  const botCount = DEFAULT_GAME_CONFIG.botCount;
-  const botBadgeLabel = `⚡ vs ${botCount} ${botCount === 1 ? "Bot" : "Bots"}`;
+  const botBadgeLabel = matchSize === 4 ? "⚡ 2v2 Teams" : "⚡ 1v1 vs Bot";
   const matchMins = Math.max(
     1,
     Math.round(DEFAULT_GAME_CONFIG.matchDurationSec / 60),
@@ -127,7 +128,8 @@ export default function LobbyScreen() {
 
           <GameModeSection
             playerColor={playerColor}
-            botCount={botCount}
+            matchSize={matchSize}
+            onChangeMatchSize={setMatchSize}
             matchMins={matchMins}
             onOpenMultiplayer={handleOpenMultiplayer}
           />

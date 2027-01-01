@@ -1,4 +1,9 @@
-import type { GameConfig, OwnerId } from "@/types";
+import type {
+  BotPersonality,
+  BotPersonalityConfig,
+  GameConfig,
+  OwnerId,
+} from "@/types";
 
 export const COINS_PER_KILL = 10;
 export const COINS_PER_WIN = 50;
@@ -18,7 +23,8 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   moveSpeed: 8.6,
   turnSpeed: 6.2,
   trailStep: 0.28,
-  botCount: 1,
+  botCount: 3,
+  botDifficultyLevel: 1,
   matchDurationSec: 180,
   neutralColor: "#231E3E",
   // Legacy fields
@@ -35,6 +41,84 @@ export interface PlayerPalette {
   color: string;
   trailColor: string;
 }
+
+export const BOT_PERSONALITIES: readonly BotPersonality[] = [
+  "hunter",
+  "expander",
+  "defender",
+  "opportunist",
+];
+
+export const BOT_PERSONALITY_CONFIGS: Record<
+  BotPersonality,
+  BotPersonalityConfig
+> = {
+  hunter: {
+    id: "hunter",
+    expandMinSec: 1.2,
+    expandMaxSec: 1.9,
+    curveMinSec: 0.7,
+    curveMaxSec: 1.2,
+    curveTurnRate: 1.9,
+    huntRadius: 11.5,
+    dangerRadius: 3.4,
+    maxTrailPoints: 58,
+    reactionMinSec: 0.08,
+    reactionMaxSec: 0.16,
+    mistakeChance: 0.06,
+  },
+  expander: {
+    id: "expander",
+    expandMinSec: 1.9,
+    expandMaxSec: 3.1,
+    curveMinSec: 1.1,
+    curveMaxSec: 1.9,
+    curveTurnRate: 1.45,
+    huntRadius: 4.5,
+    dangerRadius: 5.2,
+    maxTrailPoints: 72,
+    reactionMinSec: 0.11,
+    reactionMaxSec: 0.21,
+    mistakeChance: 0.08,
+  },
+  defender: {
+    id: "defender",
+    expandMinSec: 0.9,
+    expandMaxSec: 1.5,
+    curveMinSec: 0.85,
+    curveMaxSec: 1.35,
+    curveTurnRate: 2.0,
+    huntRadius: 7.0,
+    dangerRadius: 6.4,
+    maxTrailPoints: 36,
+    reactionMinSec: 0.09,
+    reactionMaxSec: 0.18,
+    mistakeChance: 0.05,
+  },
+  opportunist: {
+    id: "opportunist",
+    expandMinSec: 1.4,
+    expandMaxSec: 2.3,
+    curveMinSec: 0.85,
+    curveMaxSec: 1.45,
+    curveTurnRate: 1.75,
+    huntRadius: 9.0,
+    dangerRadius: 4.8,
+    maxTrailPoints: 50,
+    reactionMinSec: 0.1,
+    reactionMaxSec: 0.2,
+    mistakeChance: 0.1,
+  },
+};
+
+export const BOT_NAMES = [
+  "Ally",
+  "Blaze",
+  "Viper",
+  "Dash",
+  "Echo",
+  "Nova",
+] as const;
 
 export const PLAYER_PALETTES: readonly PlayerPalette[] = [
   { id: 1, name: "You", color: "#38BDF8", trailColor: "#7DD3FC" },
