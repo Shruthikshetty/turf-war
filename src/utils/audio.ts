@@ -1,4 +1,9 @@
 import type { AudioPlayer } from "expo-audio";
+import {
+  GAMEPLAY_MUSIC_VOLUME,
+  LOBBY_MUSIC_VOLUME,
+  SFX_VOLUME,
+} from "@/core/config";
 import captureSfx from "../../assets/sfx/capture.wav";
 import killSfx from "../../assets/sfx/kill.wav";
 import deathSfx from "../../assets/sfx/death.wav";
@@ -40,8 +45,10 @@ const players = new Map<SfxName, AudioPlayer>();
 const hasPlayedOnce = new Set<SfxName>();
 const musicPlayers = new Map<MusicTrack, AudioPlayer>();
 let activeMusicTrack: MusicTrack = "lobby";
-const BG_MUSIC_VOLUME = 0.28;
-const SFX_VOLUME = 1.0;
+const MUSIC_VOLUMES: Record<MusicTrack, number> = {
+  lobby: LOBBY_MUSIC_VOLUME,
+  gameplay: GAMEPLAY_MUSIC_VOLUME,
+};
 
 function getAudioModule(): ExpoAudioModule | null {
   if (cachedAudio !== undefined) {
@@ -144,7 +151,7 @@ function getMusicPlayer(track: MusicTrack): AudioPlayer | null {
     ensureAudioMode();
     const player = ExpoAudio.createAudioPlayer(MUSIC_SOURCES[track]);
     player.loop = true;
-    player.volume = BG_MUSIC_VOLUME;
+    player.volume = MUSIC_VOLUMES[track];
     musicPlayers.set(track, player);
     return player;
   } catch {
@@ -186,7 +193,7 @@ export function syncMusic(enabled: boolean): void {
   try {
     if (enabled) {
       player.loop = true;
-      player.volume = BG_MUSIC_VOLUME;
+      player.volume = MUSIC_VOLUMES[activeMusicTrack];
       player.play();
     } else {
       player.pause();

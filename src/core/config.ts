@@ -17,12 +17,17 @@ export const LEVEL_MILESTONE_COIN_BONUS = 100;
 export const RESPAWN_DELAY_SEC = 10;
 
 // Movement & rim-boost tuning
-export const PLAYER_MOVE_SPEED = 7.0; // char movement speed
-export const PLAYER_TURN_SPEED = 6.2;
-export const RIM_BOOST_STAGE1_SEC = 5;
-export const RIM_BOOST_STAGE1_MULT = 1.2;
-export const RIM_BOOST_STAGE2_SEC = 10;
-export const RIM_BOOST_STAGE2_MULT = 1.5;
+export const PLAYER_MOVE_SPEED = 7.0; // Base player/bot movement speed
+export const PLAYER_TURN_SPEED = 6.2; // Turning responsiveness (rad/sec)
+export const RIM_BOOST_STAGE1_SEC = 5; // Wall-hug seconds for stage 1 boost
+export const RIM_BOOST_STAGE1_MULT = 1.2; // Stage 1 wall-hug speed multiplier
+export const RIM_BOOST_STAGE2_SEC = 10; // Wall-hug seconds for stage 2 boost
+export const RIM_BOOST_STAGE2_MULT = 1.5; // Stage 2 wall-hug speed multiplier
+
+// Audio volume tuning (0.0 = mute, 1.0 = full volume)
+export const LOBBY_MUSIC_VOLUME = 0.28; // Background music volume in lobby/menus
+export const GAMEPLAY_MUSIC_VOLUME = 0.15; // Background music volume during match
+export const SFX_VOLUME = 1.0; // In-match sound effects volume
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {
   arenaRadius: 22,
