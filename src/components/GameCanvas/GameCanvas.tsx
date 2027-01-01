@@ -1,3 +1,6 @@
+import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { PanResponder, View } from "react-native";
+import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import { getCharacterById, type CharacterId } from "@/constants";
 import type { GameEngine } from "@/core";
 import {
@@ -9,15 +12,6 @@ import {
   type PlayerModelHandle,
 } from "@/graphics";
 import type { GameSnapshot, OwnerId } from "@/types";
-import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  type MutableRefObject,
-} from "react";
-import { PanResponder, View } from "react-native";
 import { styles } from "./GameCanvas.style";
 
 interface GameCanvasProps {
@@ -129,7 +123,7 @@ export function GameCanvas({
           originRef.current = null;
         },
       }),
-    [],
+    []
   );
 
   const handleContextCreate = useCallback(
@@ -139,7 +133,7 @@ export function GameCanvas({
       const cameraRig = createCameraRig(sceneCtx.width, sceneCtx.height);
       const arenaRenderer = createArenaRenderer(
         engine.config.arenaRadius,
-        engine.config.maskSize,
+        engine.config.maskSize
       );
       const localPlayer = engine.getLocalPlayer();
       const playerModels = new Map<OwnerId, PlayerModelHandle>();
@@ -149,11 +143,7 @@ export function GameCanvas({
         const p = engine.players[i];
         const model = p.isBot
           ? createBotModel(p.color)
-          : createPlayerModel(
-              p.color,
-              localChar.modelAsset,
-              localChar.textureAsset,
-            );
+          : createPlayerModel(p.color, localChar.modelAsset, localChar.textureAsset);
         playerModels.set(p.id, model);
         sceneCtx.scene.add(model.group);
       }
@@ -257,7 +247,7 @@ export function GameCanvas({
             p.isOutside ? p.position : null,
             p.trailColor,
             p.isAlive && p.isOutside,
-            p.id,
+            p.id
           );
         }
 
@@ -274,13 +264,19 @@ export function GameCanvas({
 
       frameIdRef.current = requestAnimationFrame(renderLoop);
     },
-    [engineRef, onSnapshot, selectedCharacterId],
+    [engineRef, onSnapshot, selectedCharacterId]
   );
 
   return (
     <View style={styles.container}>
-      <GLView style={styles.glView} onContextCreate={handleContextCreate} />
-      <View style={styles.touchLayer} {...panResponder.panHandlers} />
+      <GLView
+        style={styles.glView}
+        onContextCreate={handleContextCreate}
+      />
+      <View
+        style={styles.touchLayer}
+        {...panResponder.panHandlers}
+      />
     </View>
   );
 }
