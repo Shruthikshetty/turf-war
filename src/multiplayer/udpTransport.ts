@@ -41,6 +41,7 @@ interface PendingReliable {
   address: string;
   port: number;
   payload: Uint8Array;
+  msg: NetMessage;
   attempts: number;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -103,6 +104,7 @@ export class UdpHostTransport implements HostTransport {
   private nextSeq = 1;
   private peers = new Map<string, PeerEndpoint>();
   private handlers = new Set<(peer: PeerEndpoint, msg: NetMessage) => void>();
+  private deliveryFailureHandlers = new Set<(endpointId: string, msg: NetMessage) => void>();
   private pendingAcks = new Map<string, PendingReliable>();
   private seenSeqs = new Set<string>();
   private discoveryInfo = {
@@ -209,6 +211,13 @@ export class UdpHostTransport implements HostTransport {
     };
   }
 
+  public onDeliveryFailed(handler: (endpointId: string, msg: NetMessage) => void): () => void {
+    this.deliveryFailureHandlers.add(handler);
+    return () => {
+      this.deliveryFailureHandlers.delete(handler);
+    };
+  }
+
   public sendTo(endpointId: string, msg: NetMessage, reliable?: boolean): void {
     const peer = this.peers.get(endpointId);
     if (!peer) {
@@ -300,6 +309,7 @@ export class UdpHostTransport implements HostTransport {
         address,
         port,
         payload: bytes,
+        msg: outgoing,
         attempts: 1,
         timer: setTimeout(() => {}, 0),
       });
@@ -318,6 +328,8 @@ export class UdpHostTransport implements HostTransport {
       }
       if (entry.attempts >= RELIABLE_MAX_ATTEMPTS) {
         this.pendingAcks.delete(entry.key);
+        const endpointId = makeEndpointId(entry.address, entry.port);
+        this.deliveryFailureHandlers.forEach((handler) => handler(endpointId, entry.msg));
         return;
       }
       entry.attempts += 1;
@@ -333,11 +345,13 @@ export class UdpClientTransport implements ClientTransport {
 
   private socket: UdpSocketLike | null = null;
   private discoveryTimer: ReturnType<typeof setInterval> | null = null;
+  private discoveryTimeout: ReturnType<typeof setTimeout> | null = null;
   private hostAddress: string | null = null;
   private hostPort = DEFAULT_UDP_PORT;
   private connected = false;
   private nextSeq = 1;
   private handlers = new Set<(msg: NetMessage) => void>();
+  private deliveryFailureHandlers = new Set<(endpointId: string, msg: NetMessage) => void>();
   private pendingAcks = new Map<string, PendingReliable>();
   private seenSeqs = new Set<string>();
   private onRoomCallback: ((room: DiscoveredRoom) => void) | null = null;
@@ -375,7 +389,8 @@ export class UdpClientTransport implements ClientTransport {
 
     sendPing();
     this.discoveryTimer = setInterval(sendPing, 1200);
-    setTimeout(() => {
+    this.discoveryTimeout = setTimeout(() => {
+      this.discoveryTimeout = null;
       if (this.discoveryTimer) {
         clearInterval(this.discoveryTimer);
         this.discoveryTimer = null;
@@ -384,6 +399,10 @@ export class UdpClientTransport implements ClientTransport {
   }
 
   public stopDiscovery(): void {
+    if (this.discoveryTimeout) {
+      clearTimeout(this.discoveryTimeout);
+      this.discoveryTimeout = null;
+    }
     if (this.discoveryTimer) {
       clearInterval(this.discoveryTimer);
       this.discoveryTimer = null;
@@ -435,6 +454,13 @@ export class UdpClientTransport implements ClientTransport {
     };
   }
 
+  public onDeliveryFailed(handler: (endpointId: string, msg: NetMessage) => void): () => void {
+    this.deliveryFailureHandlers.add(handler);
+    return () => {
+      this.deliveryFailureHandlers.delete(handler);
+    };
+  }
+
   public send(msg: NetMessage, reliable?: boolean): void {
     if (!this.socket || !this.hostAddress || !this.connected) {
       return;
@@ -479,6 +505,16 @@ export class UdpClientTransport implements ClientTransport {
             maxPlayers: msg.maxPlayers,
             lastSeenMs: Date.now(),
           });
+          return;
+        }
+
+        // Ignore non-discovery packets from endpoints other than the selected host.
+        if (
+          !this.connected ||
+          this.hostAddress === null ||
+          rinfo.address !== this.hostAddress ||
+          rinfo.port !== this.hostPort
+        ) {
           return;
         }
 
@@ -560,6 +596,7 @@ export class UdpClientTransport implements ClientTransport {
         address,
         port,
         payload: bytes,
+        msg: outgoing,
         attempts: 1,
         timer: setTimeout(() => {}, 0),
       };
@@ -576,6 +613,8 @@ export class UdpClientTransport implements ClientTransport {
       }
       if (entry.attempts >= RELIABLE_MAX_ATTEMPTS) {
         this.pendingAcks.delete(entry.key);
+        const endpointId = makeEndpointId(entry.address, entry.port);
+        this.deliveryFailureHandlers.forEach((handler) => handler(endpointId, entry.msg));
         return;
       }
       entry.attempts += 1;

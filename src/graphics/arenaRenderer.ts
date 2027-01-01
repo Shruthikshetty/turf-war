@@ -1,7 +1,7 @@
 import { TerritoryMask } from "@/core";
 import type { OwnerId, Vec2 } from "@/types";
 import { Asset } from "expo-asset";
-import { Platform } from "react-native";
+import { Platform, Image as RNImage } from "react-native";
 import * as THREE from "three";
 import territoryBlueAsset from "../../assets/textures/territory-blue.jpg";
 import territoryRedAsset from "../../assets/textures/territory-red.jpg";
@@ -325,11 +325,30 @@ export function createArenaRenderer(
       ) {
         return;
       }
+      const { width, height } = await new Promise<{
+        width: number;
+        height: number;
+      }>((resolve, reject) => {
+        RNImage.getSize(
+          localUri,
+          (w, h) => resolve({ width: w, height: h }),
+          () => {
+            if (asset.width && asset.height) {
+              resolve({ width: asset.width, height: asset.height });
+            } else {
+              reject(new Error(`Unable to read texture size: ${localUri}`));
+            }
+          },
+        );
+      });
+      if (disposed) {
+        return;
+      }
       const tex = new THREE.Texture();
       tex.image = {
         localUri,
-        width: asset.width ?? 1024,
-        height: asset.height ?? 1024,
+        width,
+        height,
       };
       tex.flipY = false;
       tex.colorSpace = THREE.SRGBColorSpace;

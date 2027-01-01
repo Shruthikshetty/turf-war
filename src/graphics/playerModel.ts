@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { Image as RNImage, Platform } from "react-native";
 import * as THREE from "three";
 import { Asset } from "expo-asset";
 import type { Direction } from "@/types";
@@ -231,11 +231,30 @@ export function createPlayerModel(
               localUri.startsWith("file://") &&
               !localUri.startsWith("file:///android_res/")
             ) {
+              const { width, height } = await new Promise<{
+                width: number;
+                height: number;
+              }>((resolve, reject) => {
+                RNImage.getSize(
+                  localUri,
+                  (w, h) => resolve({ width: w, height: h }),
+                  () => {
+                    if (texAsset.width && texAsset.height) {
+                      resolve({ width: texAsset.width, height: texAsset.height });
+                    } else {
+                      reject(new Error(`Unable to read texture size: ${localUri}`));
+                    }
+                  }
+                );
+              });
+              if (disposed) {
+                return;
+              }
               const tex = new THREE.Texture();
               tex.image = {
                 localUri,
-                width: texAsset.width ?? 1024,
-                height: texAsset.height ?? 1024,
+                width,
+                height,
               };
               tex.flipY = false;
               tex.colorSpace = THREE.SRGBColorSpace;
