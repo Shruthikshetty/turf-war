@@ -4,7 +4,5 @@ export { createCameraRig } from "./camera";
 export type { CameraRig } from "./camera";
 export { createArenaRenderer } from "./arenaRenderer";
 export type { ArenaRenderer } from "./arenaRenderer";
-export { createGridRenderer } from "./gridRenderer";
-export type { GridRenderer } from "./gridRenderer";
 export { createPlayerModel, createBotModel } from "./playerModel";
 export type { PlayerModelHandle } from "./playerModel";
