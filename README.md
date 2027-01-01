@@ -90,3 +90,7 @@ src/
    npm run web
    npm run lint
    ```
+## demo
+
+<img width="341" height="778" alt="image" src="https://github.com/user-attachments/assets/504a1c7b-1d96-4101-b315-b119e41e27ba" />
+
