@@ -45,6 +45,9 @@ export const appStorage: StateStorage = {
       }
 
       const file = new File(Paths.document, toFileName(name));
+      if (!file.exists) {
+        file.create({ intermediates: true, overwrite: true });
+      }
       await file.write(value);
     } catch {
       // Ignore write failures so gameplay never crashes
