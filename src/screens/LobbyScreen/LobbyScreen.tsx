@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Animated,
   Easing,
@@ -43,9 +43,9 @@ export function LobbyScreen() {
     [selectedCharacter.id],
   );
 
-  const bobAnim = useRef(new Animated.Value(0)).current;
-  const breathAnim = useRef(new Animated.Value(1)).current;
-  const logoTiltAnim = useRef(new Animated.Value(0)).current;
+  const [bobAnim] = useState(() => new Animated.Value(0));
+  const [breathAnim] = useState(() => new Animated.Value(1));
+  const [logoTiltAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const floatLoop = Animated.loop(

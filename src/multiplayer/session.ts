@@ -33,6 +33,11 @@ type CaptureListener = (playerId: OwnerId, points: [number, number][]) => void;
 type InputListener = (playerId: OwnerId, angle: number) => void;
 type PlayerLeaveListener = (playerId: OwnerId) => void;
 
+interface PendingCapture {
+  playerId: OwnerId;
+  points: [number, number][];
+}
+
 const INPUT_THROTTLE_MS = 38;
 const JOIN_TIMEOUT_MS = 8000;
 const MAX_PENDING_CAPTURES = 200;
@@ -69,7 +74,7 @@ export class MultiplayerSession {
   private lastStateSentAt = 0;
   private pendingInputAngle: number | null = null;
   private pendingInputTimer: ReturnType<typeof setTimeout> | null = null;
-  private pendingCaptures: Array<{ playerId: OwnerId; points: [number, number][] }> = [];
+  private pendingCaptures: PendingCapture[] = [];
   private pendingJoin: {
     resolve: () => void;
     reject: (err: Error) => void;

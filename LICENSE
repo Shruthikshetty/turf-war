@@ -1,6 +1,14 @@
-The MIT License (MIT)
+# Turf Wars Licensing
 
-Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+This repository uses a split license: **source code** is licensed under the MIT License, while **game assets and branding** are strictly **All Rights Reserved**.
+
+---
+
+## 1. Source Code — MIT License
+
+Applies to all source code and configuration files in this repository, **excluding** everything in the `assets/` directory and the Turf Wars name, logo, and branding.
+
+Copyright (c) 2027 Shruthik Shetty
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +27,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## 2. Game Assets & Branding — All Rights Reserved
+
+Copyright (c) 2027 Shruthik Shetty. All Rights Reserved.
+
+All files in the `assets/` directory — including but not limited to 3D models (`.glb`), textures, character artwork, preview images, icons, audio, and visual branding (including the "Turf Wars" name and logo) — are **not** covered by the MIT License above.
+
+You may view these files in this repository for reference, but you may **not** copy, modify, redistribute, sublicense, sell, or otherwise use them in any project, product, or derivative work without prior written permission from the copyright holder.
