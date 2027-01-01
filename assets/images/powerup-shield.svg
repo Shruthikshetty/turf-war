@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <!-- powerup-shield | Shield / Safe Trail | palette: white -> electric blue, navy outline #0A0E27 -->
+  <defs>
+    <linearGradient id="shieldFace" x1="56" y1="26" x2="200" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.4" stop-color="#8FD8FF"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <filter id="shieldGlow" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="13" result="blur"/>
+      <feFlood flood-color="#4DA6FF" flood-opacity="0.95" result="tint"/>
+      <feComposite in="tint" in2="blur" operator="in" result="halo"/>
+      <feMerge>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shieldGlow)">
+    <path d="M128 22L212 54V132C212 184 172 218 128 234C84 218 44 184 44 132V54Z" fill="url(#shieldFace)" stroke="#0A0E27" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M128 52L190 76V134C190 170 164 194 128 208C92 194 66 170 66 134V76Z" fill="#0B2A5B" fill-opacity="0.35" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M128 96V180M90 132H166" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="14" stroke-linecap="round"/>
+  </g>
+</svg>

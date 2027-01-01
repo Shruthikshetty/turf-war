@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <!-- powerup-speed | Speed Boost | palette: cyan -> yellow, navy outline #0A0E27 -->
+  <defs>
+    <linearGradient id="bolt" x1="72" y1="24" x2="184" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF7B2"/>
+      <stop offset="0.35" stop-color="#FFD84D"/>
+      <stop offset="0.7" stop-color="#7DF9FF"/>
+      <stop offset="1" stop-color="#0FB9C9"/>
+    </linearGradient>
+    <filter id="speedGlow" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="13" result="blur"/>
+      <feFlood flood-color="#7DF9FF" flood-opacity="0.95" result="tint"/>
+      <feComposite in="tint" in2="blur" operator="in" result="halo"/>
+      <feMerge>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#speedGlow)">
+    <path d="M156 16L68 140H124L96 240L188 116H132Z" fill="url(#bolt)" stroke="#0A0E27" stroke-width="10" stroke-linejoin="round"/>
+    <path d="M140 54L100 110" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="8" stroke-linecap="round"/>
+  </g>
+</svg>

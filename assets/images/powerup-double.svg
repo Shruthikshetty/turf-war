@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <!-- powerup-double | Double Capture | palette: gold crown + purple burst, navy outline #0A0E27 -->
+  <!-- NOTE: the "2X" glyph uses <text>; convert to outlines before shipping if you need pixel-identical output on every machine. -->
+  <defs>
+    <linearGradient id="gold" x1="64" y1="96" x2="196" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF2B0"/>
+      <stop offset="0.45" stop-color="#FFC93C"/>
+      <stop offset="1" stop-color="#E08A00"/>
+    </linearGradient>
+    <linearGradient id="burst" x1="40" y1="34" x2="216" y2="226" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C084FC"/>
+      <stop offset="1" stop-color="#5B21B6"/>
+    </linearGradient>
+    <filter id="doubleGlow" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="13" result="blur"/>
+      <feFlood flood-color="#FFC93C" flood-opacity="0.9" result="tint"/>
+      <feComposite in="tint" in2="blur" operator="in" result="halo"/>
+      <feMerge>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="halo"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#doubleGlow)">
+    <!-- purple burst behind -->
+    <path d="M128 24L150 74L198 56L182 104L226 128L182 152L198 200L150 182L128 232L106 182L58 200L74 152L30 128L74 104L58 56L106 74Z" fill="url(#burst)" stroke="#0A0E27" stroke-width="9" stroke-linejoin="round"/>
+    <!-- crown -->
+    <path d="M62 106L96 156L128 100L160 156L194 106L182 190H74Z" fill="url(#gold)" stroke="#0A0E27" stroke-width="10" stroke-linejoin="round"/>
+    <rect x="70" y="184" width="116" height="28" rx="13" fill="url(#gold)" stroke="#0A0E27" stroke-width="9"/>
+    <!-- crown tip gems -->
+    <circle cx="128" cy="100" r="9" fill="#FFFFFF" fill-opacity="0.9" stroke="#0A0E27" stroke-width="5"/>
+    <circle cx="62" cy="106" r="8" fill="#FFFFFF" fill-opacity="0.75" stroke="#0A0E27" stroke-width="5"/>
+    <circle cx="194" cy="106" r="8" fill="#FFFFFF" fill-opacity="0.75" stroke="#0A0E27" stroke-width="5"/>
+    <!-- 2X -->
+    <text x="128" y="210" text-anchor="middle" font-family="Inter, 'Arial Black', Arial, sans-serif" font-weight="900" font-size="46" fill="#12163A" stroke="#FFF2B0" stroke-width="2">2X</text>
+  </g>
+</svg>
