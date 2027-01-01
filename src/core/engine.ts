@@ -25,6 +25,10 @@ import {
   DEFAULT_GAME_CONFIG,
   PLAYER_PALETTES,
   RESPAWN_DELAY_SEC,
+  RIM_BOOST_STAGE1_MULT,
+  RIM_BOOST_STAGE1_SEC,
+  RIM_BOOST_STAGE2_MULT,
+  RIM_BOOST_STAGE2_SEC,
 } from "./config";
 import { segmentsIntersect, TerritoryMask } from "./territory";
 
@@ -580,7 +584,7 @@ export class GameEngine {
       }
       player.direction = angleToDirection(player.angle);
 
-      // 2. Detect rim hugging & apply 2-stage rim speed boost (5s -> 1.2x, 10s -> 1.5x)
+      // 2. Detect rim hugging & apply 2-stage rim speed boost
       const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
       const prevDist = Math.hypot(prevPos.x, prevPos.y);
       const nx = prevDist > 0.001 ? prevPos.x / prevDist : 0;
@@ -601,7 +605,12 @@ export class GameEngine {
         hugTime += dt;
       }
 
-      const speedMultiplier = hugTime >= 10 ? 1.5 : hugTime >= 5 ? 1.2 : 1.0;
+      const speedMultiplier =
+        hugTime >= RIM_BOOST_STAGE2_SEC
+          ? RIM_BOOST_STAGE2_MULT
+          : hugTime >= RIM_BOOST_STAGE1_SEC
+            ? RIM_BOOST_STAGE1_MULT
+            : 1.0;
 
       // Move continuously forward
       let nextX =

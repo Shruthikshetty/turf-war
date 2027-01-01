@@ -16,12 +16,20 @@ export const LEVEL_MILESTONE_INTERVAL = 5;
 export const LEVEL_MILESTONE_COIN_BONUS = 100;
 export const RESPAWN_DELAY_SEC = 10;
 
+// Movement & rim-boost tuning
+export const PLAYER_MOVE_SPEED = 7.0; // char movement speed
+export const PLAYER_TURN_SPEED = 6.2;
+export const RIM_BOOST_STAGE1_SEC = 5;
+export const RIM_BOOST_STAGE1_MULT = 1.2;
+export const RIM_BOOST_STAGE2_SEC = 10;
+export const RIM_BOOST_STAGE2_MULT = 1.5;
+
 export const DEFAULT_GAME_CONFIG: GameConfig = {
   arenaRadius: 22,
   spawnRadius: 3.2,
   maskSize: 220,
-  moveSpeed: 8.6,
-  turnSpeed: 6.2,
+  moveSpeed: PLAYER_MOVE_SPEED,
+  turnSpeed: PLAYER_TURN_SPEED,
   trailStep: 0.28,
   botCount: 3,
   botDifficultyLevel: 1,
