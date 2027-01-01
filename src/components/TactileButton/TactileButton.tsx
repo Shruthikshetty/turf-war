@@ -15,6 +15,7 @@ interface TactileButtonProps {
   badgeLabel?: string;
   showHighlight?: boolean;
   size?: "md" | "lg";
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   topStyle?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
@@ -31,6 +32,7 @@ export function TactileButton({
   badgeLabel,
   showHighlight = false,
   size = "md",
+  disabled = false,
   style,
   topStyle,
   textStyle,
@@ -42,13 +44,17 @@ export function TactileButton({
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => setIsPressed(true)}
+      disabled={disabled}
+      onPressIn={() => !disabled && setIsPressed(true)}
       onPressOut={() => setIsPressed(false)}
       accessibilityLabel={accessibilityLabel ?? label}
       style={[
         styles.base,
         isLarge ? styles.baseLarge : styles.baseMedium,
-        isPressed && (isLarge ? styles.baseLargePressed : styles.baseMediumPressed),
+        disabled && styles.baseDisabled,
+        !disabled &&
+          isPressed &&
+          (isLarge ? styles.baseLargePressed : styles.baseMediumPressed),
         style,
       ]}
     >
@@ -56,7 +62,8 @@ export function TactileButton({
         style={[
           styles.top,
           isLarge ? styles.topLarge : styles.topMedium,
-          isPressed && styles.topPressed,
+          disabled && styles.topDisabled,
+          !disabled && isPressed && styles.topPressed,
           topStyle,
         ]}
       >

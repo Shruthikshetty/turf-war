@@ -18,6 +18,7 @@ export default function LobbyScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
+  const unlockedCharacterIds = useGameStore((s) => s.unlockedCharacterIds);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const coins = useGameStore((s) => s.coins);
   const xp = useGameStore((s) => s.xp);
@@ -30,10 +31,17 @@ export default function LobbyScreen() {
   const [isEditingName, setIsEditingName] = useState(false);
   const [showSettingsTip, setShowSettingsTip] = useState(false);
 
+  const unlockedCharacters = useMemo(
+    () =>
+      CHARACTERS.filter(
+        (c) => c.price === 0 || unlockedCharacterIds.includes(c.id),
+      ),
+    [unlockedCharacterIds],
+  );
   const selectedCharacter = getCharacterById(selectedCharacterId);
   const selectedIndex = useMemo(
-    () => CHARACTERS.findIndex((c) => c.id === selectedCharacter.id),
-    [selectedCharacter.id],
+    () => unlockedCharacters.findIndex((c) => c.id === selectedCharacter.id),
+    [selectedCharacter.id, unlockedCharacters],
   );
 
   const handleOpenCharacters = () => {
@@ -45,10 +53,15 @@ export default function LobbyScreen() {
   };
 
   const handleCycleCharacter = (direction: -1 | 1) => {
+    if (unlockedCharacters.length <= 1) {
+      handleOpenCharacters();
+      return;
+    }
     const safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
     const nextIndex =
-      (safeIndex + direction + CHARACTERS.length) % CHARACTERS.length;
-    setSelectedCharacterId(CHARACTERS[nextIndex].id);
+      (safeIndex + direction + unlockedCharacters.length) %
+      unlockedCharacters.length;
+    setSelectedCharacterId(unlockedCharacters[nextIndex].id);
   };
 
   const handleSaveName = () => {

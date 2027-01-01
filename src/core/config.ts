@@ -7,6 +7,8 @@ export const XP_PER_KILL = 25;
 export const XP_PER_WIN = 100;
 export const XP_PARTICIPATION = 20;
 export const XP_PER_CAPTURE_PCT = 2;
+export const LEVEL_MILESTONE_INTERVAL = 5;
+export const LEVEL_MILESTONE_COIN_BONUS = 100;
 export const RESPAWN_DELAY_SEC = 10;
 
 export const DEFAULT_GAME_CONFIG: GameConfig = {

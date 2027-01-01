@@ -6,6 +6,9 @@ export const styles = StyleSheet.create({
   base: {
     backgroundColor: colors.primary.dark,
   },
+  baseDisabled: {
+    backgroundColor: colors.ink,
+  },
   baseMedium: {
     borderRadius: wp(12),
     paddingBottom: hp(0.65),
@@ -49,6 +52,10 @@ export const styles = StyleSheet.create({
   },
   topPressed: {
     backgroundColor: colors.primary.dark,
+  },
+  topDisabled: {
+    backgroundColor: colors.surface.disabled,
+    borderTopColor: colors.border.muted,
   },
   highlight: {
     position: "absolute",

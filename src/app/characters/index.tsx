@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
@@ -16,10 +16,20 @@ import { styles } from "@/styles/characters.style";
 
 export default function CharacterSelectScreen() {
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
+  const unlockedCharacterIds = useGameStore((s) => s.unlockedCharacterIds);
+  const coins = useGameStore((s) => s.coins);
   const setSelectedCharacterId = useGameStore((s) => s.setSelectedCharacterId);
+  const unlockCharacter = useGameStore((s) => s.unlockCharacter);
   const playerColor = useGameStore((s) => s.playerColor);
 
-  const selectedCharacter = getCharacterById(selectedCharacterId);
+  const [previewCharacterId, setPreviewCharacterId] = useState(
+    selectedCharacterId,
+  );
+  const selectedCharacter = getCharacterById(previewCharacterId);
+  const isCharacterUnlocked = (char: CharacterDefinition) =>
+    char.price === 0 || unlockedCharacterIds.includes(char.id);
+  const isPreviewUnlocked = isCharacterUnlocked(selectedCharacter);
+  const canAffordPreview = coins >= selectedCharacter.price;
 
   const mountedRef = useRef(true);
   const frameIdRef = useRef<number | null>(null);
@@ -142,23 +152,37 @@ export default function CharacterSelectScreen() {
 
   const handleBack = useSafeBack();
 
+  const handleConfirmPress = () => {
+    if (isPreviewUnlocked) {
+      setSelectedCharacterId(selectedCharacter.id);
+      handleBack();
+      return;
+    }
+    if (canAffordPreview) {
+      unlockCharacter(selectedCharacter.id);
+    }
+  };
+
   const renderCard = (character: CharacterDefinition) => {
-    const isSelected = character.id === selectedCharacterId;
+    const isPreviewing = character.id === previewCharacterId;
+    const isEquipped = character.id === selectedCharacterId;
+    const unlocked = isCharacterUnlocked(character);
     return (
       <Pressable
         key={character.id}
-        onPress={() => setSelectedCharacterId(character.id)}
+        onPress={() => setPreviewCharacterId(character.id)}
         accessibilityLabel={`Select ${character.name}`}
         style={({ pressed }) => [
           styles.card,
-          isSelected && [
+          !unlocked && styles.cardLocked,
+          isPreviewing && [
             styles.cardSelected,
             { borderColor: character.accentColor },
           ],
           pressed && styles.cardPressed,
         ]}
       >
-        {isSelected ? (
+        {isEquipped ? (
           <View
             style={[
               styles.checkBadge,
@@ -166,6 +190,10 @@ export default function CharacterSelectScreen() {
             ]}
           >
             <Text style={styles.checkText}>✓</Text>
+          </View>
+        ) : !unlocked ? (
+          <View style={styles.priceBadge}>
+            <Text style={styles.priceText}>🔒 {character.price}</Text>
           </View>
         ) : null}
 
@@ -202,7 +230,9 @@ export default function CharacterSelectScreen() {
             <Text style={styles.backIcon}>←</Text>
           </Pressable>
           <Text style={styles.headerTitle}>CHARACTERS</Text>
-          <View style={styles.headerSpacer} />
+          <View style={styles.coinPill}>
+            <Text style={styles.coinPillText}>🪙 {coins}</Text>
+          </View>
         </View>
 
         {/* Live 3D Preview Card */}
@@ -236,10 +266,17 @@ export default function CharacterSelectScreen() {
           {CHARACTERS.map(renderCard)}
         </ScrollView>
 
-        {/* Confirm CTA */}
+        {/* Confirm / Unlock CTA */}
         <TactileButton
-          label={`USE ${selectedCharacter.name.toUpperCase()}`}
-          onPress={handleBack}
+          label={
+            isPreviewUnlocked
+              ? `USE ${selectedCharacter.name.toUpperCase()}`
+              : canAffordPreview
+                ? `UNLOCK • 🪙 ${selectedCharacter.price}`
+                : `NEED ${selectedCharacter.price} 🪙`
+          }
+          disabled={!isPreviewUnlocked && !canAffordPreview}
+          onPress={handleConfirmPress}
         />
       </View>
     </SafeAreaView>

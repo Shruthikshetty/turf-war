@@ -1,9 +1,15 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { DEFAULT_CHARACTER_ID, type CharacterId } from "@/constants";
+import {
+  DEFAULT_CHARACTER_ID,
+  getCharacterById,
+  type CharacterId,
+} from "@/constants";
 import {
   COINS_PER_KILL,
   COINS_PER_WIN,
+  LEVEL_MILESTONE_COIN_BONUS,
+  LEVEL_MILESTONE_INTERVAL,
   PLAYER_PALETTES,
   XP_PARTICIPATION,
   XP_PER_CAPTURE_PCT,
@@ -32,6 +38,7 @@ interface GameStoreState {
   playerName: string;
   playerColor: string;
   selectedCharacterId: CharacterId;
+  unlockedCharacterIds: CharacterId[];
   bestPercentage: number;
   coins: number;
   xp: number;
@@ -41,6 +48,7 @@ interface GameStoreState {
   setPlayerName: (name: string) => void;
   setPlayerColor: (color: string) => void;
   setSelectedCharacterId: (id: CharacterId) => void;
+  unlockCharacter: (id: CharacterId) => boolean;
   toggleSound: () => void;
   setSnapshot: (next: GameSnapshot) => void;
   resetSnapshot: () => void;
@@ -49,14 +57,16 @@ interface GameStoreState {
 /**
  * Global Zustand store for UI/HUD overlay and lobby state only.
  * High-frequency game ticks remain decoupled inside src/core/.
- * Durable player progress (profile, coins, XP, best %, settings) is persisted locally.
+ * Durable player progress (profile, coins, XP, unlocked characters, best %, settings)
+ * is persisted locally.
  */
 export const useGameStore = create<GameStoreState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       playerName: "Player 1",
       playerColor: PLAYER_PALETTES[0].color,
       selectedCharacterId: DEFAULT_CHARACTER_ID,
+      unlockedCharacterIds: [DEFAULT_CHARACTER_ID],
       bestPercentage: 0,
       coins: 0,
       xp: 0,
@@ -66,7 +76,32 @@ export const useGameStore = create<GameStoreState>()(
       setPlayerName: (playerName) => set({ playerName }),
       setPlayerColor: (playerColor) => set({ playerColor }),
       setSelectedCharacterId: (selectedCharacterId) =>
-        set({ selectedCharacterId }),
+        set((state) => {
+          const isUnlocked =
+            state.unlockedCharacterIds.includes(selectedCharacterId) ||
+            getCharacterById(selectedCharacterId).price === 0;
+          return isUnlocked ? { selectedCharacterId } : state;
+        }),
+      unlockCharacter: (id) => {
+        const state = get();
+        const character = getCharacterById(id);
+        if (
+          state.unlockedCharacterIds.includes(id) ||
+          character.price === 0
+        ) {
+          set({ selectedCharacterId: id });
+          return true;
+        }
+        if (state.coins < character.price) {
+          return false;
+        }
+        set({
+          coins: state.coins - character.price,
+          unlockedCharacterIds: [...state.unlockedCharacterIds, id],
+          selectedCharacterId: id,
+        });
+        return true;
+      },
       toggleSound: () =>
         set((state) => ({ soundEnabled: !state.soundEnabled })),
       setSnapshot: (next) =>
@@ -76,13 +111,29 @@ export const useGameStore = create<GameStoreState>()(
           const localEntry = next.leaderboard.find((e) => e.isLocalPlayer);
           const didWin =
             next.playerRank === 1 && (localEntry?.isAlive ?? false);
-          const matchReward = transitionedToGameOver
-            ? next.playerKills * COINS_PER_KILL + (didWin ? COINS_PER_WIN : 0)
-            : 0;
+
           const matchXp = transitionedToGameOver
             ? next.playerKills * XP_PER_KILL +
               Math.round(next.playerPercentage * XP_PER_CAPTURE_PCT) +
               (didWin ? XP_PER_WIN : XP_PARTICIPATION)
+            : 0;
+
+          const prevLevel = getLevelFromXp(state.xp);
+          const nextLevel = getLevelFromXp(state.xp + matchXp);
+          const milestonesCrossed = transitionedToGameOver
+            ? Math.max(
+                0,
+                Math.floor(nextLevel / LEVEL_MILESTONE_INTERVAL) -
+                  Math.floor(prevLevel / LEVEL_MILESTONE_INTERVAL),
+              )
+            : 0;
+          const milestoneCoins =
+            milestonesCrossed * LEVEL_MILESTONE_COIN_BONUS;
+
+          const matchReward = transitionedToGameOver
+            ? next.playerKills * COINS_PER_KILL +
+              (didWin ? COINS_PER_WIN : 0) +
+              milestoneCoins
             : 0;
 
           return {
@@ -106,12 +157,13 @@ export const useGameStore = create<GameStoreState>()(
     }),
     {
       name: "turf-war-player",
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => appStorage),
       partialize: (state) => ({
         playerName: state.playerName,
         playerColor: state.playerColor,
         selectedCharacterId: state.selectedCharacterId,
+        unlockedCharacterIds: state.unlockedCharacterIds,
         bestPercentage: state.bestPercentage,
         coins: state.coins,
         xp: state.xp,
