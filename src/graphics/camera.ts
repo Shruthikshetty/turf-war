@@ -2,7 +2,12 @@ import * as THREE from "three";
 
 export interface CameraRig {
   camera: THREE.PerspectiveCamera;
-  follow: (worldX: number, worldZ: number, instant?: boolean) => void;
+  follow: (
+    worldX: number,
+    worldZ: number,
+    instant?: boolean,
+    dtSec?: number
+  ) => void;
   shake: (intensity: number, durationSec?: number) => void;
   resize: (width: number, height: number) => void;
 }
@@ -33,7 +38,7 @@ export function createCameraRig(width: number, height: number): CameraRig {
       shakeDuration = Math.max(0.05, durationSec);
       shakeTimeLeft = Math.max(shakeTimeLeft, durationSec);
     },
-    follow: (worldX: number, worldZ: number, instant = false) => {
+    follow: (worldX: number, worldZ: number, instant = false, dtSec = 1 / 60) => {
       desiredTarget.set(worldX, 0, worldZ);
       if (instant) {
         currentTarget.copy(desiredTarget);
@@ -52,7 +57,7 @@ export function createCameraRig(width: number, height: number): CameraRig {
         offsetX = (Math.random() - 0.5) * 2 * amp;
         offsetY = (Math.random() - 0.5) * 1.2 * amp;
         offsetZ = (Math.random() - 0.5) * 2 * amp;
-        shakeTimeLeft = Math.max(0, shakeTimeLeft - 1 / 60);
+        shakeTimeLeft = Math.max(0, shakeTimeLeft - Math.max(0, dtSec));
         if (shakeTimeLeft <= 0) {
           shakeIntensity = 0;
         }

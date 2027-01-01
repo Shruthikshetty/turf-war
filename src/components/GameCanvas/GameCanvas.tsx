@@ -352,7 +352,12 @@ export function GameCanvas({
 
         const activeLocal = engine.getLocalPlayer();
         if (activeLocal) {
-          cameraRig.follow(activeLocal.position.x, activeLocal.position.y);
+          cameraRig.follow(
+            activeLocal.position.x,
+            activeLocal.position.y,
+            false,
+            dtSec
+          );
         }
 
         sceneCtx.renderer.render(sceneCtx.scene, cameraRig.camera);

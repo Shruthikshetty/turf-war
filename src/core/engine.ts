@@ -1257,12 +1257,29 @@ export class GameEngine {
       this.gridDirty = true;
       snapshotDirty = true;
 
-      // Second end condition: instant win when any color reaches 100% of the arena
+      // Second end condition: instant win when any team (or player in FFA) reaches 100% of the arena
       if (this.mask.totalArenaCells > 0) {
+        const teamOwned = new Map<TeamId, number>();
+        let hasTeams = false;
         for (let i = 0; i < this.players.length; i += 1) {
-          if (this.players[i].ownedCount >= this.mask.totalArenaCells) {
+          const player = this.players[i];
+          if (player.teamId !== undefined) {
+            hasTeams = true;
+            teamOwned.set(
+              player.teamId,
+              (teamOwned.get(player.teamId) ?? 0) + player.ownedCount
+            );
+          } else if (player.ownedCount >= this.mask.totalArenaCells) {
             this.status = "gameover";
             break;
+          }
+        }
+        if (this.status !== "gameover" && hasTeams) {
+          for (const total of teamOwned.values()) {
+            if (total >= this.mask.totalArenaCells) {
+              this.status = "gameover";
+              break;
+            }
           }
         }
       }

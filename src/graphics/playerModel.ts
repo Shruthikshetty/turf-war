@@ -163,7 +163,8 @@ export function createPlayerModel(
   let currentZ = 0;
   let currentYaw = DIRECTION_YAW.right;
   let turnLean = 0;
-  let popTime = 0;
+  let popActive = false;
+  let popStartTimeSec: number | null = null;
   let popStrength = 0;
   const POP_DURATION = 0.28;
 
@@ -455,11 +456,20 @@ export function createPlayerModel(
       auraRing.scale.setScalar(1);
     }
 
-    if (popTime > 0) {
-      popTime = Math.max(0, popTime - 1 / 60);
-      const t = 1 - popTime / POP_DURATION;
-      const squash = Math.sin(t * Math.PI * 2) * (1 - t) * popStrength;
-      root.scale.set(1 + squash * 0.45, Math.max(0.75, 1 - squash * 0.55), 1 + squash * 0.45);
+    if (popActive) {
+      if (popStartTimeSec === null) {
+        popStartTimeSec = timeSec;
+      }
+      const elapsed = timeSec - popStartTimeSec;
+      if (elapsed >= 0 && elapsed < POP_DURATION) {
+        const t = elapsed / POP_DURATION;
+        const squash = Math.sin(t * Math.PI * 2) * (1 - t) * popStrength;
+        root.scale.set(1 + squash * 0.45, Math.max(0.75, 1 - squash * 0.55), 1 + squash * 0.45);
+      } else {
+        popActive = false;
+        popStartTimeSec = null;
+        root.scale.set(1, 1, 1);
+      }
     } else if (root.scale.x !== 1 || root.scale.y !== 1 || root.scale.z !== 1) {
       root.scale.set(1, 1, 1);
     }
@@ -506,7 +516,8 @@ export function createPlayerModel(
     },
     triggerPop: (strength = 0.28) => {
       popStrength = Math.max(0.1, Math.min(0.6, strength));
-      popTime = POP_DURATION;
+      popActive = true;
+      popStartTimeSec = null;
     },
     dispose: () => {
       disposed = true;
