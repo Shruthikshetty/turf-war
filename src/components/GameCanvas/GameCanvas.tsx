@@ -256,7 +256,10 @@ export function GameCanvas({
         for (let e = 0; e < events.length; e += 1) {
           const ev = events[e];
           if (ev.type === "capture") {
-            const intensity = Math.min(2.0, Math.max(0.7, ev.percentGained / 5));
+            // Lighter burst for bots so 4-player matches stay silky smooth
+            const intensity = ev.isLocal
+              ? Math.min(1.6, Math.max(0.7, ev.percentGained / 6))
+              : 0.55;
             fxManager.spawnCaptureBurst(
               ev.position.x,
               ev.position.y,
@@ -333,6 +336,7 @@ export function GameCanvas({
                   ? "#38BDF8"
                   : null;
             model.setAura(auraHex);
+            model.setSpeedBoost(engine.getSpeedBoostLevel(p.id));
             model.setFrozen(engine.isPlayerFrozen(p.id));
             model.setPoseAngle(p.position.x, p.position.y, p.angle, timeSec);
           }

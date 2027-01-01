@@ -213,12 +213,16 @@ export class TerritoryMask {
   }
 
   /**
-   * Territory capture when a player's trail reconnects to their territory.
-   * Marks existing territory + trail as walls, finds all connected regions inside
+   * Territory capture when a player's trail reconnects to their (or a teammate's) territory.
+   * Marks existing friendly territory + trail as walls, finds all connected regions inside
    * the circular arena, keeps the largest exterior region open, and fills the trail
    * plus every enclosed region with `ownerId`.
    */
-  public captureLoop(ownerId: OwnerId, trail: Vec2[]): number {
+  public captureLoop(
+    ownerId: OwnerId,
+    trail: Vec2[],
+    friendlyIds?: readonly OwnerId[],
+  ): number {
     if (trail.length === 0) {
       return this.countOwned(ownerId);
     }
@@ -228,13 +232,28 @@ export class TerritoryMask {
     const wall = this.wallMask;
     const comp = this.compId;
     const queue = this.queue;
+    const isFriendly = (id: OwnerId): boolean => {
+      if (id === ownerId) {
+        return true;
+      }
+      if (!friendlyIds) {
+        return false;
+      }
+      for (let f = 0; f < friendlyIds.length; f += 1) {
+        if (friendlyIds[f] === id) {
+          return true;
+        }
+      }
+      return false;
+    };
 
     wall.fill(0);
     comp.fill(-1);
 
-    // 1. Existing player territory acts as a barrier
+    // 1. Existing friendly team territory acts as a barrier
     for (let i = 0; i < total; i += 1) {
-      if (this.owners[i] === ownerId) {
+      const o = this.owners[i];
+      if (o !== 0 && isFriendly(o)) {
         wall[i] = 1;
       }
     }
@@ -350,29 +369,42 @@ export class TerritoryMask {
       exteriorCompId = maxAnyId;
     }
 
-    // 5. Claim trail pixels and every enclosed component
+    // 5. Claim trail pixels and every enclosed component (keeping teammate cells attributed to them)
     let ownedCount = 0;
+    let teamOwnedCount = 0;
     for (let i = 0; i < total; i += 1) {
       if (!this.insideArena[i]) {
         continue;
       }
+      const existing = this.owners[i];
       if (wall[i] === 1 || (comp[i] !== -1 && comp[i] !== exteriorCompId)) {
-        this.owners[i] = ownerId;
+        if (existing === 0 || !isFriendly(existing)) {
+          this.owners[i] = ownerId;
+        }
       }
-      if (this.owners[i] === ownerId) {
+      const updated = this.owners[i];
+      if (updated === ownerId) {
         ownedCount += 1;
+        teamOwnedCount += 1;
+      } else if (updated !== 0 && isFriendly(updated)) {
+        teamOwnedCount += 1;
       }
     }
 
-    // 6. Auto-fill tiny leftover slivers when nearly 100% captured for a clean instant win
-    if (this.totalArenaCells > 0 && ownedCount / this.totalArenaCells >= 0.99) {
+    // 6. Auto-fill tiny leftover slivers when team reaches nearly 100% captured for a clean instant win
+    if (this.totalArenaCells > 0 && teamOwnedCount / this.totalArenaCells >= 0.99) {
       ownedCount = 0;
       for (let i = 0; i < total; i += 1) {
         if (!this.insideArena[i]) {
           continue;
         }
-        this.owners[i] = ownerId;
-        ownedCount += 1;
+        const existing = this.owners[i];
+        if (existing === 0 || !isFriendly(existing)) {
+          this.owners[i] = ownerId;
+        }
+        if (this.owners[i] === ownerId) {
+          ownedCount += 1;
+        }
       }
     }
 

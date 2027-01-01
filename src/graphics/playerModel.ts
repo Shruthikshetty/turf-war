@@ -25,6 +25,7 @@ export interface PlayerModelHandle {
   ) => void;
   setColor: (hex: string) => void;
   setAura: (hex: string | null) => void;
+  setSpeedBoost: (level: 0 | 1 | 2) => void;
   setFrozen: (frozen: boolean) => void;
   triggerPop: (strength?: number) => void;
   dispose: () => void;
@@ -135,6 +136,23 @@ export function createPlayerModel(
   iceCube.position.y = 0.58;
   iceCube.visible = false;
   root.add(iceCube);
+
+  // Subtle glowing speed-boost trail streak behind the player (-Z in local space)
+  const streakGeo = new THREE.PlaneGeometry(0.75, 1.5);
+  streakGeo.rotateX(-Math.PI / 2);
+  const streakMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const speedStreak = new THREE.Mesh(streakGeo, streakMat);
+  speedStreak.position.set(0, 0.14, -0.92);
+  speedStreak.visible = false;
+  root.add(speedStreak);
+
+  let boostLevel: 0 | 1 | 2 = 0;
 
   let disposed = false;
   let glbScene: THREE.Object3D | null = null;
@@ -417,6 +435,23 @@ export function createPlayerModel(
     root.rotation.y = currentYaw;
     root.rotation.z = waddle + turnLean;
 
+    if (boostLevel > 0) {
+      const pulse = 0.65 + 0.35 * Math.sin(timeSec * 18);
+      speedStreak.visible = true;
+      streakMat.color.setHex(boostLevel === 2 ? 0xfacc15 : 0x38bdf8);
+      streakMat.opacity = (boostLevel === 2 ? 0.55 : 0.36) * pulse;
+      speedStreak.scale.set(
+        boostLevel === 2 ? 1.15 : 0.9,
+        1,
+        boostLevel === 2 ? 1.25 + 0.18 * pulse : 0.95 + 0.12 * pulse,
+      );
+      auraRing.visible = true;
+      auraRing.scale.setScalar(1 + 0.12 * pulse);
+    } else if (speedStreak.visible) {
+      speedStreak.visible = false;
+      auraRing.scale.setScalar(1);
+    }
+
     if (popTime > 0) {
       popTime = Math.max(0, popTime - 1 / 60);
       const t = 1 - popTime / POP_DURATION;
@@ -449,11 +484,19 @@ export function createPlayerModel(
     },
     setAura: (hex: string | null) => {
       if (!hex) {
-        auraRing.visible = false;
+        if (boostLevel === 0) {
+          auraRing.visible = false;
+        } else {
+          auraRing.visible = true;
+          auraMat.color.setHex(boostLevel === 2 ? 0xfacc15 : 0x38bdf8);
+        }
         return;
       }
       auraRing.visible = true;
       auraMat.color.set(hex);
+    },
+    setSpeedBoost: (level: 0 | 1 | 2) => {
+      boostLevel = level;
     },
     setFrozen: (frozen: boolean) => {
       iceCube.visible = frozen;
@@ -469,6 +512,8 @@ export function createPlayerModel(
       auraMat.dispose();
       iceGeo.dispose();
       iceMat.dispose();
+      streakGeo.dispose();
+      streakMat.dispose();
       loadedTexture?.dispose();
       loadedTexture = null;
       if (glbScene) {

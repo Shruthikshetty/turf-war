@@ -227,6 +227,20 @@ export class GameEngine {
     return (this.frozenUntil.get(playerId) ?? 0) > this.elapsedSec;
   }
 
+  public getSpeedBoostLevel(playerId: OwnerId): 0 | 1 | 2 {
+    if (this.hasActiveEffect(playerId, "speed")) {
+      return 2;
+    }
+    const hug = this.wallHugTime.get(playerId) ?? 0;
+    if (hug >= RIM_BOOST_STAGE2_SEC) {
+      return 2;
+    }
+    if (hug >= RIM_BOOST_STAGE1_SEC) {
+      return 1;
+    }
+    return 0;
+  }
+
   public consumeEvents(): GameEvent[] {
     if (this.pendingEvents.length === 0) {
       return [];
@@ -478,6 +492,34 @@ export class GameEngine {
     );
   }
 
+  private getFriendlyIds(player: PlayerState): OwnerId[] {
+    if (player.teamId === undefined) {
+      return [player.id];
+    }
+    const ids: OwnerId[] = [];
+    for (let i = 0; i < this.players.length; i += 1) {
+      const p = this.players[i];
+      if (p.teamId === player.teamId) {
+        ids.push(p.id);
+      }
+    }
+    return ids;
+  }
+
+  private isFriendlyOwner(player: PlayerState, ownerId: OwnerId): boolean {
+    if (ownerId === 0) {
+      return false;
+    }
+    if (ownerId === player.id) {
+      return true;
+    }
+    if (player.teamId === undefined) {
+      return false;
+    }
+    const owner = this.players.find((p) => p.id === ownerId);
+    return owner !== undefined && owner.teamId === player.teamId;
+  }
+
   /**
    * Applies an authoritative capture polygon received from the multiplayer host.
    */
@@ -485,7 +527,9 @@ export class GameEngine {
     if (points.length === 0) {
       return false;
     }
-    this.mask.captureLoop(playerId, points);
+    const player = this.players.find((p) => p.id === playerId);
+    const friendlyIds = player ? this.getFriendlyIds(player) : [playerId];
+    this.mask.captureLoop(playerId, points, friendlyIds);
     this.refreshOwnedCounts();
     this.lastMaskVersion = this.mask.version;
     this.gridDirty = true;
@@ -685,25 +729,70 @@ export class GameEngine {
       }
       player.direction = angleToDirection(player.angle);
 
-      // 2. Detect rim hugging & apply 2-stage rim speed boost
+      // 2. Compute smooth outward boundary normal & detect rim hugging
       const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
       const prevDist = Math.hypot(prevPos.x, prevPos.y);
-      const nx = prevDist > 0.001 ? prevPos.x / prevDist : 0;
-      const ny = prevDist > 0.001 ? prevPos.y / prevDist : 0;
+      const posAngle = prevDist > 0.001 ? Math.atan2(prevPos.y, prevPos.x) : 0;
+      const eps = 0.06;
+      const rMinus = getArenaRadiusAtAngle(
+        posAngle - eps,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const rPlus = getArenaRadiusAtAngle(
+        posAngle + eps,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const dr = (rPlus - rMinus) / (2 * eps);
+      const tRawX = dr * Math.cos(posAngle) - localBoundaryR * Math.sin(posAngle);
+      const tRawY = dr * Math.sin(posAngle) + localBoundaryR * Math.cos(posAngle);
+      const tLen = Math.hypot(tRawX, tRawY) || 1;
+      const tx = tRawX / tLen;
+      const ty = tRawY / tLen;
+      // Outward unit normal perpendicular to the tangent
+      let nx = ty;
+      let ny = -tx;
+      if (nx * Math.cos(posAngle) + ny * Math.sin(posAngle) < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
       const targetOutward =
         nx * Math.cos(player.targetAngle) + ny * Math.sin(player.targetAngle);
       const headingOutward =
         nx * Math.cos(player.angle) + ny * Math.sin(player.angle);
-      const steeringInward = targetOutward < -0.12 || headingOutward < -0.2;
+      const steeringInward = targetOutward < -0.18;
 
-      const rimThreshold = localBoundaryR - 0.95;
-      const snapRadius = localBoundaryR - 0.22;
+      const rimThreshold = localBoundaryR - 1.05;
       let hugTime = this.wallHugTime.get(player.id) ?? 0;
 
       if (steeringInward || prevDist < rimThreshold) {
         hugTime = 0;
       } else {
         hugTime += dt;
+      }
+
+      // Smoothly glide heading along the wall tangent when hugging corners
+      if (!steeringInward && prevDist >= rimThreshold && headingOutward > 0.02) {
+        const targetDotT =
+          tx * Math.cos(player.targetAngle) + ty * Math.sin(player.targetAngle);
+        const headingDotT =
+          tx * Math.cos(player.angle) + ty * Math.sin(player.angle);
+        const sign =
+          Math.abs(targetDotT) > 0.08
+            ? Math.sign(targetDotT)
+            : headingDotT >= 0
+              ? 1
+              : -1;
+        const tangentAngle = Math.atan2(ty * sign, tx * sign);
+        const glideDiff = normalizeAngle(tangentAngle - player.angle);
+        player.angle = normalizeAngle(
+          player.angle + glideDiff * Math.min(1, dt * 11),
+        );
+        player.direction = angleToDirection(player.angle);
       }
 
       const rimSpeedMult =
@@ -723,25 +812,34 @@ export class GameEngine {
       let nextY =
         prevPos.y + Math.sin(player.angle) * moveSpeed * speedMultiplier * dt;
 
-      // 3. Instant rim stick while hugging the edge, instant release when steering inward
+      // 3. Smooth rim clamping along the local boundary radius (no corner snagging)
       let dist = Math.hypot(nextX, nextY);
-      const nearRim = dist >= rimThreshold;
-      if (nearRim && !steeringInward) {
+      const nextLocalBoundaryR = getArenaBoundaryRadiusAt(
+        nextX,
+        nextY,
+        arenaRadius,
+        arenaShape,
+        this.config.arenaSeed ?? 1,
+      );
+      const nextRimSnap = nextLocalBoundaryR - 0.34;
+      const nearRim = dist >= nextLocalBoundaryR - 1.05;
+      if (nearRim && !steeringInward && dist > nextRimSnap) {
         if (hugTime === 0) {
           hugTime = dt;
         }
-        const snapScale = snapRadius / Math.max(dist, 0.001);
+        const snapScale = nextRimSnap / Math.max(dist, 0.001);
         nextX *= snapScale;
         nextY *= snapScale;
-        dist = snapRadius;
+        dist = nextRimSnap;
       } else if (steeringInward || !nearRim) {
         hugTime = 0;
       }
 
       this.wallHugTime.set(player.id, hugTime);
 
-      if (dist > maxRadius && (steeringInward || !nearRim)) {
-        const scale = maxRadius / dist;
+      const nextMaxRadius = nextLocalBoundaryR - 0.55;
+      if (dist > nextMaxRadius && (steeringInward || !nearRim)) {
+        const scale = nextMaxRadius / dist;
         nextX *= scale;
         nextY *= scale;
       }
@@ -831,8 +929,9 @@ export class GameEngine {
       }
 
       // 5. Check territory ownership at the player's new position
+      // In 2v2 team mode, teammate territory shares the same color and counts as home turf.
       const ownerHere = this.mask.getOwnerAt(nextX, nextY);
-      const insideOwn = ownerHere === player.id;
+      const insideOwn = this.isFriendlyOwner(player, ownerHere);
 
       if (insideOwn) {
         if (player.isOutside && player.trail.length > 0) {
@@ -844,7 +943,8 @@ export class GameEngine {
           );
           const beforeCells = player.ownedCount;
           const isDouble = this.hasActiveEffect(player.id, "double");
-          this.mask.captureLoop(player.id, closedTrail);
+          const friendlyIds = this.getFriendlyIds(player);
+          this.mask.captureLoop(player.id, closedTrail, friendlyIds);
           if (isDouble) {
             // Double Capture expands captured border outward along the loop
             for (let t = 0; t < closedTrail.length; t += 2) {
@@ -976,6 +1076,7 @@ export class GameEngine {
   }
 
   private findNearestOwnedPoint(ownerId: OwnerId, from: Vec2): Vec2 | null {
+    const ownerPlayer = this.players.find((p) => p.id === ownerId);
     const { size, owners } = this.mask;
     let bestDistSq = Infinity;
     let bestX = 0;
@@ -987,7 +1088,12 @@ export class GameEngine {
       const dy = wy - from.y;
       const rowOffset = gy * size;
       for (let gx = 0; gx < size; gx += 1) {
-        if (owners[rowOffset + gx] !== ownerId) {
+        const cellOwner = owners[rowOffset + gx];
+        if (
+          ownerPlayer
+            ? !this.isFriendlyOwner(ownerPlayer, cellOwner)
+            : cellOwner !== ownerId
+        ) {
           continue;
         }
         const wx = this.mask.maskToWorldCoord(gx);
@@ -1175,7 +1281,9 @@ export class GameEngine {
         player.id,
       );
       this.gridDirty = true;
-    } else if (this.mask.getOwnerAt(baseSpawn.x, baseSpawn.y) !== player.id) {
+    } else if (
+      !this.isFriendlyOwner(player, this.mask.getOwnerAt(baseSpawn.x, baseSpawn.y))
+    ) {
       spawn = this.findNearestOwnedPoint(player.id, baseSpawn) ?? baseSpawn;
     }
 

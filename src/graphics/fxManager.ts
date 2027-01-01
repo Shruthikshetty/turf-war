@@ -47,6 +47,8 @@ export interface FxManager {
 }
 
 const CONFETTI_ACCENTS = [0xfacc15, 0xffffff, 0x38bdf8, 0xf43f5e, 0x22c55e];
+const MAX_ACTIVE_PARTICLES = 36;
+const MAX_ACTIVE_RINGS = 8;
 
 /**
  * Lightweight zero-asset 3D FX manager for capture bursts, elimination
@@ -84,6 +86,13 @@ export function createFxManager(): FxManager {
     life: number,
     startOpacity: number
   ) => {
+    if (rings.length >= MAX_ACTIVE_RINGS) {
+      const oldest = rings.shift();
+      if (oldest) {
+        group.remove(oldest.mesh);
+        oldest.material.dispose();
+      }
+    }
     const material = new THREE.MeshBasicMaterial({
       color: new THREE.Color(hexColor),
       transparent: true,
@@ -112,27 +121,29 @@ export function createFxManager(): FxManager {
     hexColor: string,
     intensity = 1
   ) => {
-    const clamped = Math.max(0.6, Math.min(2.0, intensity));
+    const clamped = Math.max(0.5, Math.min(1.6, intensity));
     addRing(
       worldX,
       worldZ,
       hexColor,
       0.5,
-      2.6 + clamped * 2.2,
-      0.48 + clamped * 0.12,
-      0.72
+      2.2 + clamped * 1.9,
+      0.4 + clamped * 0.1,
+      0.66
     );
 
-    const count = Math.round(7 + clamped * 6);
+    const desiredCount = Math.round(3 + clamped * 3.5);
+    const available = Math.max(0, MAX_ACTIVE_PARTICLES - particles.length);
+    const count = Math.min(desiredCount, available);
     const baseMat = getParticleMaterial(`cap:${hexColor}`, hexColor);
     const accentMat = getParticleMaterial("accent:#FFFFFF", 0xffffff);
 
     for (let i = 0; i < count; i += 1) {
-      const mat = i % 4 === 0 ? accentMat : baseMat;
+      const mat = i % 3 === 0 ? accentMat : baseMat;
       const mesh = new THREE.Mesh(particleGeo, mat);
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-      const speed = (2.2 + Math.random() * 3.8) * (0.85 + clamped * 0.3);
-      const baseScale = 0.65 + Math.random() * 0.55;
+      const speed = (2.0 + Math.random() * 3.0) * (0.8 + clamped * 0.25);
+      const baseScale = 0.6 + Math.random() * 0.4;
       mesh.position.set(worldX, 0.32, worldZ);
       mesh.scale.setScalar(baseScale);
       group.add(mesh);
@@ -140,12 +151,12 @@ export function createFxManager(): FxManager {
       particles.push({
         mesh,
         vx: Math.cos(angle) * speed,
-        vy: 3.4 + Math.random() * 3.6,
+        vy: 2.9 + Math.random() * 2.8,
         vz: Math.sin(angle) * speed,
-        rotX: (Math.random() - 0.5) * 10,
-        rotY: (Math.random() - 0.5) * 10,
+        rotX: (Math.random() - 0.5) * 9,
+        rotY: (Math.random() - 0.5) * 9,
         age: 0,
-        life: 0.45 + Math.random() * 0.25,
+        life: 0.36 + Math.random() * 0.18,
         gravity: 11.5,
         baseScale,
       });
@@ -157,10 +168,11 @@ export function createFxManager(): FxManager {
     worldZ: number,
     hexColor: string
   ) => {
-    addRing(worldX, worldZ, hexColor, 0.45, 5.4, 0.55, 0.9);
-    addRing(worldX, worldZ, "#FFFFFF", 0.3, 3.5, 0.38, 0.75);
+    addRing(worldX, worldZ, hexColor, 0.45, 4.8, 0.48, 0.85);
+    addRing(worldX, worldZ, "#FFFFFF", 0.3, 3.2, 0.34, 0.7);
 
-    const count = 20;
+    const available = Math.max(0, MAX_ACTIVE_PARTICLES - particles.length);
+    const count = Math.min(12, available);
     for (let i = 0; i < count; i += 1) {
       const useAccent = i % 2 === 0;
       const colorVal = useAccent
