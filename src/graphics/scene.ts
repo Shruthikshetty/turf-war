@@ -46,7 +46,6 @@ export function createGameScene(
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(colors.background.main);
-  scene.fog = new THREE.Fog(colors.background.main, 38, 76);
 
   // Clean balanced lighting so the circular arena, territory tint, and 3D hero pop
   const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x24194a, 1.4);

@@ -9,7 +9,7 @@ import type {
   Vec2,
 } from "@/types";
 import { DEFAULT_GAME_CONFIG, PLAYER_PALETTES } from "./config";
-import { TerritoryMask, segmentsIntersect } from "./territory";
+import { TerritoryMask } from "./territory";
 
 const DIRECTION_ANGLES: Record<Direction, number> = {
   right: 0,
@@ -17,6 +17,14 @@ const DIRECTION_ANGLES: Record<Direction, number> = {
   left: Math.PI,
   up: -Math.PI / 2,
 };
+
+interface BotBrain {
+  phase: "expand" | "curve" | "return";
+  timer: number;
+  curveDir: 1 | -1;
+  homeAnchor: Vec2;
+  outAngle: number;
+}
 
 export interface PlayerCustomization {
   name?: string;
@@ -48,10 +56,13 @@ export class GameEngine {
   public readonly mask: TerritoryMask;
   public players: PlayerState[] = [];
   public status: GameStatus = "idle";
+  public timeRemainingSec = 180;
   public gridDirty = true;
 
   private localCustomization: PlayerCustomization = {};
   private lastMaskVersion = 0;
+  private lastDisplayedSecond = -1;
+  private botBrains = new Map<OwnerId, BotBrain>();
 
   constructor(
     config: Partial<GameConfig> = {},
@@ -82,13 +93,16 @@ export class GameEngine {
     const { spawnRadius, botCount } = this.config;
     this.mask.clear();
     this.players = [];
+    this.botBrains.clear();
     this.status = "playing";
+    this.timeRemainingSec = this.config.matchDurationSec;
+    this.lastDisplayedSecond = Math.ceil(this.timeRemainingSec);
 
     const spawnPoints: Vec2[] = [
-      { x: 0, y: 0 },
-      { x: this.config.arenaRadius * 0.5, y: -this.config.arenaRadius * 0.35 },
-      { x: -this.config.arenaRadius * 0.5, y: this.config.arenaRadius * 0.35 },
-      { x: this.config.arenaRadius * 0.45, y: this.config.arenaRadius * 0.4 },
+      { x: -6, y: 0 },
+      { x: 6, y: 0 },
+      { x: -this.config.arenaRadius * 0.45, y: this.config.arenaRadius * 0.35 },
+      { x: this.config.arenaRadius * 0.45, y: this.config.arenaRadius * 0.35 },
     ];
 
     const totalPlayers = Math.min(1 + botCount, PLAYER_PALETTES.length);
@@ -120,20 +134,30 @@ export class GameEngine {
 
       this.players.push({
         id: palette.id,
-        name,
+        name: isLocal ? name : "Chicken",
         color,
         trailColor,
         isBot: !isLocal,
         isAlive: true,
         position: { x: spawn.x, y: spawn.y },
-        angle: 0,
-        targetAngle: 0,
+        angle: isLocal ? 0 : Math.PI,
+        targetAngle: isLocal ? 0 : Math.PI,
         isOutside: false,
         trail: [],
         ownedCount,
-        direction: "right",
-        nextDirection: "right",
+        direction: isLocal ? "right" : "left",
+        nextDirection: isLocal ? "right" : "left",
       });
+
+      if (!isLocal) {
+        this.botBrains.set(palette.id, {
+          phase: "expand",
+          timer: 1.4,
+          curveDir: 1,
+          homeAnchor: { x: spawn.x, y: spawn.y },
+          outAngle: Math.PI * 0.65,
+        });
+      }
     }
 
     this.lastMaskVersion = this.mask.version;
@@ -177,10 +201,27 @@ export class GameEngine {
     const maxRadius = arenaRadius - 0.55;
     let snapshotDirty = false;
 
+    // 3-minute match countdown (relaxed mode: no self-trail death)
+    this.timeRemainingSec = Math.max(0, this.timeRemainingSec - dt);
+    const wholeSecond = Math.ceil(this.timeRemainingSec);
+    if (wholeSecond !== this.lastDisplayedSecond) {
+      this.lastDisplayedSecond = wholeSecond;
+      snapshotDirty = true;
+    }
+
+    if (this.timeRemainingSec <= 0) {
+      this.status = "gameover";
+      return true;
+    }
+
     for (let i = 0; i < this.players.length; i += 1) {
       const player = this.players[i];
       if (!player.isAlive) {
         continue;
+      }
+
+      if (player.isBot) {
+        this.updateBotSteering(player, dt, maxRadius);
       }
 
       // 1. Smoothly steer current heading toward targetAngle
@@ -206,33 +247,6 @@ export class GameEngine {
         const scale = maxRadius / dist;
         nextX *= scale;
         nextY *= scale;
-      }
-
-      const nextPos: Vec2 = { x: nextX, y: nextY };
-
-      // 4. Self-trail collision check while outside territory
-      // Skip the most recent few segments so tight curves never falsely trigger death.
-      if (player.isOutside && player.trail.length >= 10) {
-        const checkLimit = player.trail.length - 8;
-        let hitSelf = false;
-        for (let s = 0; s < checkLimit; s += 1) {
-          if (
-            segmentsIntersect(
-              prevPos,
-              nextPos,
-              player.trail[s],
-              player.trail[s + 1]
-            )
-          ) {
-            hitSelf = true;
-            break;
-          }
-        }
-        if (hitSelf) {
-          this.eliminatePlayer(player);
-          snapshotDirty = true;
-          continue;
-        }
       }
 
       player.position.x = nextX;
@@ -286,6 +300,59 @@ export class GameEngine {
     return this.update(0.016);
   }
 
+  private updateBotSteering(
+    bot: PlayerState,
+    dt: number,
+    maxRadius: number
+  ): void {
+    const brain = this.botBrains.get(bot.id);
+    if (!brain) {
+      return;
+    }
+
+    brain.timer -= dt;
+    const distFromCenter = Math.hypot(bot.position.x, bot.position.y);
+    const nearWall = distFromCenter > maxRadius - 2.6;
+
+    if (!bot.isOutside) {
+      // Save a reliable home anchor inside own red territory while heading out
+      brain.homeAnchor.x = bot.position.x;
+      brain.homeAnchor.y = bot.position.y;
+
+      if (brain.phase === "return" || brain.timer <= 0) {
+        brain.phase = "expand";
+        brain.timer = 1.6 + Math.random() * 0.9;
+        brain.curveDir = Math.random() < 0.5 ? 1 : -1;
+        // Pick an outward direction biased gently back toward the arena center
+        const toCenter = Math.atan2(-bot.position.y, -bot.position.x);
+        const spread = (Math.random() - 0.5) * 2.2;
+        brain.outAngle = normalizeAngle(toCenter + spread);
+      }
+
+      bot.targetAngle = brain.outAngle;
+    } else if (brain.phase === "expand") {
+      bot.targetAngle = brain.outAngle;
+      if (brain.timer <= 0 || nearWall) {
+        brain.phase = "curve";
+        brain.timer = 1.0 + Math.random() * 0.55;
+      }
+    } else if (brain.phase === "curve") {
+      // Gentle smooth arc to form a clean little loop before returning home
+      bot.targetAngle = normalizeAngle(bot.angle + brain.curveDir * 1.65 * dt);
+      if (brain.timer <= 0 || nearWall) {
+        brain.phase = "return";
+        brain.timer = 4.0;
+      }
+    } else {
+      // Steer smoothly back into the red home territory to close & claim the loop!
+      const backAngle = Math.atan2(
+        brain.homeAnchor.y - bot.position.y,
+        brain.homeAnchor.x - bot.position.x
+      );
+      bot.targetAngle = backAngle;
+    }
+  }
+
   private eliminatePlayer(player: PlayerState): void {
     player.isAlive = false;
     player.isOutside = false;
@@ -320,6 +387,7 @@ export class GameEngine {
 
     return {
       status: this.status,
+      timeRemainingSec: Math.ceil(this.timeRemainingSec),
       playerPercentage: localEntry?.percentage ?? 0,
       playerRank: localEntry?.rank ?? leaderboard.length,
       leaderboard,

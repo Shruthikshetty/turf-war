@@ -4,6 +4,7 @@ import type { GameSnapshot } from "@/types";
 
 const INITIAL_SNAPSHOT: GameSnapshot = {
   status: "idle",
+  timeRemainingSec: 180,
   playerPercentage: 0,
   playerRank: 1,
   leaderboard: [],

@@ -12,23 +12,136 @@ export interface ArenaRenderer {
     trailPoints: Vec2[],
     headPos: Vec2 | null,
     hexColor: string,
-    visible: boolean
+    visible: boolean,
+    ownerId?: OwnerId
   ) => void;
   dispose: () => void;
 }
 
-const NEUTRAL_A = [35, 30, 62] as const; // #231E3E
-const OUTSIDE_RGB = [17, 13, 33] as const;
 const MAX_TRAIL_VERTICES = 4096;
+
+const FLOOR_VERTEX_SHADER = `
+  varying vec2 vUv;
+  varying vec2 vWorldXZ;
+  void main() {
+    vUv = uv;
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldXZ = worldPos.xz;
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`;
+
+const FLOOR_FRAGMENT_SHADER = `
+  precision highp float;
+  uniform sampler2D uMask;
+  uniform float uArenaRadius;
+  varying vec2 vUv;
+  varying vec2 vWorldXZ;
+
+  void main() {
+    vec4 sampleData = texture2D(uMask, vUv);
+    float coverage = sampleData.a;
+    vec3 ownerRgb = sampleData.rgb;
+
+    float dist = length(vWorldXZ);
+    float normDist = clamp(dist / uArenaRadius, 0.0, 1.0);
+    vec3 neutralBase = mix(vec3(0.145, 0.122, 0.255), vec3(0.115, 0.095, 0.215), normDist);
+
+    float ringDist = abs(mod(dist, 7.0) - 3.5);
+    float ring = 1.0 - smoothstep(0.03, 0.11, ringDist);
+    vec3 floorColor = neutralBase + vec3(0.055, 0.05, 0.085) * ring;
+
+    float fillMask = smoothstep(0.46, 0.54, coverage);
+    float innerMask = smoothstep(0.76, 0.88, coverage);
+    vec3 edgeColor = ownerRgb * 0.72;
+    vec3 territoryColor = mix(edgeColor, ownerRgb, innerMask);
+
+    vec3 finalColor = mix(floorColor, territoryColor, fillMask);
+
+    float rimFade = smoothstep(uArenaRadius - 0.8, uArenaRadius, dist);
+    finalColor = mix(finalColor, vec3(0.08, 0.06, 0.16), rimFade * 0.55);
+
+    gl_FragColor = vec4(finalColor, 1.0);
+  }
+`;
 
 function hexToRgb(hex: string): [number, number, number] {
   const c = new THREE.Color(hex);
   return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)];
 }
 
+interface TrailRibbon {
+  positions: Float32Array;
+  geo: THREE.BufferGeometry;
+  posAttr: THREE.BufferAttribute;
+  mat: THREE.MeshBasicMaterial;
+  mesh: THREE.Mesh;
+  shadowPositions: Float32Array;
+  shadowGeo: THREE.BufferGeometry;
+  shadowAttr: THREE.BufferAttribute;
+  shadowMat: THREE.MeshBasicMaterial;
+  shadowMesh: THREE.Mesh;
+}
+
+function createTrailRibbon(parent: THREE.Group): TrailRibbon {
+  const positions = new Float32Array(MAX_TRAIL_VERTICES * 3);
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute("position", posAttr);
+  geo.setDrawRange(0, 0);
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.95,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  parent.add(mesh);
+
+  const shadowPositions = new Float32Array(MAX_TRAIL_VERTICES * 3);
+  const shadowGeo = new THREE.BufferGeometry();
+  const shadowAttr = new THREE.BufferAttribute(shadowPositions, 3);
+  shadowAttr.setUsage(THREE.DynamicDrawUsage);
+  shadowGeo.setAttribute("position", shadowAttr);
+  shadowGeo.setDrawRange(0, 0);
+
+  const shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x0f172a,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.4,
+  });
+  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  shadowMesh.frustumCulled = false;
+  parent.add(shadowMesh);
+
+  return {
+    positions,
+    geo,
+    posAttr,
+    mat,
+    mesh,
+    shadowPositions,
+    shadowGeo,
+    shadowAttr,
+    shadowMat,
+    shadowMesh,
+  };
+}
+
+function disposeTrailRibbon(ribbon: TrailRibbon): void {
+  ribbon.geo.dispose();
+  ribbon.mat.dispose();
+  ribbon.shadowGeo.dispose();
+  ribbon.shadowMat.dispose();
+}
+
 /**
- * Renders the circular Paper.io arena using a smooth LinearFilter DataTexture
- * for continuous curved territories plus a dynamic 3D ribbon mesh for the active trail.
+ * Renders the circular Paper.io arena using a smoothed coverage DataTexture +
+ * GLSL ShaderMaterial for razor-sharp curved territory edges and per-player 3D trail ribbons.
  */
 export function createArenaRenderer(
   arenaRadius: number,
@@ -36,7 +149,6 @@ export function createArenaRenderer(
 ): ArenaRenderer {
   const group = new THREE.Group();
 
-  // 1. Live RGBA DataTexture covering [-arenaRadius, +arenaRadius]
   const pixelData = new Uint8Array(maskSize * maskSize * 4);
   const texture = new THREE.DataTexture(
     pixelData,
@@ -50,11 +162,11 @@ export function createArenaRenderer(
   texture.flipY = false;
   texture.needsUpdate = true;
 
-  // 2. Smooth circular playable floor plane mapped to the DataTexture
-  const floorGeo = new THREE.CircleGeometry(arenaRadius, 96);
-  // Rotate from XY to XZ so world +Z matches +Y in the mask
+  const tempCov = new Float32Array(maskSize * maskSize);
+  const smoothCov = new Float32Array(maskSize * maskSize);
+
+  const floorGeo = new THREE.CircleGeometry(arenaRadius, 128);
   floorGeo.rotateX(-Math.PI / 2);
-  // Recompute UVs so texture coordinates match mask world mapping 1:1
   const posAttr = floorGeo.getAttribute("position");
   const uvAttr = floorGeo.getAttribute("uv");
   const diameter = arenaRadius * 2;
@@ -65,24 +177,26 @@ export function createArenaRenderer(
   }
   uvAttr.needsUpdate = true;
 
-  const floorMat = new THREE.MeshStandardMaterial({
-    map: texture,
-    roughness: 0.72,
-    metalness: 0.05,
+  const floorMat = new THREE.ShaderMaterial({
+    vertexShader: FLOOR_VERTEX_SHADER,
+    fragmentShader: FLOOR_FRAGMENT_SHADER,
+    uniforms: {
+      uMask: { value: texture },
+      uArenaRadius: { value: arenaRadius },
+    },
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.position.y = 0;
   group.add(floorMesh);
 
-  // 3. Elevated dark base disc underneath the circular arena
   const baseGeo = new THREE.CylinderGeometry(
-    arenaRadius + 0.7,
-    arenaRadius + 1.1,
+    arenaRadius + 0.65,
+    arenaRadius + 1.05,
     0.9,
-    96
+    128
   );
   const baseMat = new THREE.MeshStandardMaterial({
-    color: 0x16112b,
+    color: 0x130e27,
     roughness: 0.85,
     metalness: 0.12,
   });
@@ -90,55 +204,28 @@ export function createArenaRenderer(
   baseMesh.position.y = -0.48;
   group.add(baseMesh);
 
-  // 4. Crisp glowing circular rim border
-  const rimGeo = new THREE.TorusGeometry(arenaRadius + 0.12, 0.22, 12, 96);
+  const rimGeo = new THREE.TorusGeometry(arenaRadius + 0.1, 0.22, 16, 128);
   rimGeo.rotateX(Math.PI / 2);
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0x6366f1,
     emissive: 0x4f46e5,
-    emissiveIntensity: 0.45,
-    roughness: 0.3,
+    emissiveIntensity: 0.55,
+    roughness: 0.28,
     metalness: 0.25,
   });
   const rimMesh = new THREE.Mesh(rimGeo, rimMat);
   rimMesh.position.y = 0.08;
   group.add(rimMesh);
 
-  // 5. Dynamic smooth 3D ribbon mesh for the player's active drawn trail
-  const trailPositions = new Float32Array(MAX_TRAIL_VERTICES * 3);
-  const trailGeo = new THREE.BufferGeometry();
-  const trailPosAttr = new THREE.BufferAttribute(trailPositions, 3);
-  trailPosAttr.setUsage(THREE.DynamicDrawUsage);
-  trailGeo.setAttribute("position", trailPosAttr);
-  trailGeo.setDrawRange(0, 0);
-
-  const trailMat = new THREE.MeshBasicMaterial({
-    color: 0x7dd3fc,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.92,
-  });
-  const trailMesh = new THREE.Mesh(trailGeo, trailMat);
-  trailMesh.frustumCulled = false;
-  group.add(trailMesh);
-
-  // Soft darker outline strip underneath the trail for crisp contrast
-  const trailShadowPositions = new Float32Array(MAX_TRAIL_VERTICES * 3);
-  const trailShadowGeo = new THREE.BufferGeometry();
-  const trailShadowAttr = new THREE.BufferAttribute(trailShadowPositions, 3);
-  trailShadowAttr.setUsage(THREE.DynamicDrawUsage);
-  trailShadowGeo.setAttribute("position", trailShadowAttr);
-  trailShadowGeo.setDrawRange(0, 0);
-
-  const trailShadowMat = new THREE.MeshBasicMaterial({
-    color: 0x0f172a,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.35,
-  });
-  const trailShadowMesh = new THREE.Mesh(trailShadowGeo, trailShadowMat);
-  trailShadowMesh.frustumCulled = false;
-  group.add(trailShadowMesh);
+  const ribbons = new Map<OwnerId, TrailRibbon>();
+  const getRibbon = (ownerId: OwnerId): TrailRibbon => {
+    let ribbon = ribbons.get(ownerId);
+    if (!ribbon) {
+      ribbon = createTrailRibbon(group);
+      ribbons.set(ownerId, ribbon);
+    }
+    return ribbon;
+  };
 
   const colorCache = new Map<OwnerId, [number, number, number]>();
   const combinedPoints: Vec2[] = [];
@@ -153,64 +240,70 @@ export function createArenaRenderer(
 
       const size = mask.size;
       const owners = mask.owners;
-      const inside = mask.insideArena;
+      const total = size * size;
+
+      for (let i = 0; i < total; i += 1) {
+        tempCov[i] = owners[i] !== 0 ? 1 : 0;
+      }
+
+      for (let pass = 0; pass < 2; pass += 1) {
+        const src = pass === 0 ? tempCov : smoothCov;
+        const dst = pass === 0 ? smoothCov : tempCov;
+
+        for (let gy = 0; gy < size; gy += 1) {
+          const y0 = gy > 0 ? gy - 1 : 0;
+          const y1 = gy < size - 1 ? gy + 1 : size - 1;
+          for (let gx = 0; gx < size; gx += 1) {
+            const x0 = gx > 0 ? gx - 1 : 0;
+            const x1 = gx < size - 1 ? gx + 1 : size - 1;
+
+            const sum =
+              src[y0 * size + x0] + src[y0 * size + gx] + src[y0 * size + x1] +
+              src[gy * size + x0] + src[gy * size + gx] + src[gy * size + x1] +
+              src[y1 * size + x0] + src[y1 * size + gx] + src[y1 * size + x1];
+
+            dst[gy * size + gx] = sum * (1 / 9);
+          }
+        }
+      }
 
       for (let gy = 0; gy < size; gy += 1) {
-        const wy = mask.maskToWorldCoord(gy);
         for (let gx = 0; gx < size; gx += 1) {
           const idx = gy * size + gx;
           const p = idx * 4;
+          let ownerId = owners[idx];
 
-          if (!inside[idx]) {
-            pixelData[p] = OUTSIDE_RGB[0];
-            pixelData[p + 1] = OUTSIDE_RGB[1];
-            pixelData[p + 2] = OUTSIDE_RGB[2];
-            pixelData[p + 3] = 255;
-            continue;
+          if (ownerId === 0) {
+            if (gx > 0 && owners[idx - 1] !== 0) ownerId = owners[idx - 1];
+            else if (gx < size - 1 && owners[idx + 1] !== 0) ownerId = owners[idx + 1];
+            else if (gy > 0 && owners[idx - size] !== 0) ownerId = owners[idx - size];
+            else if (gy < size - 1 && owners[idx + size] !== 0) ownerId = owners[idx + size];
           }
 
-          const ownerId = owners[idx];
-          if (ownerId !== 0) {
-            const rgb = colorCache.get(ownerId);
-            if (rgb) {
-              // Subtle border darken along territory edges so shapes read crisply
-              const isEdge =
-                (gx > 0 && owners[idx - 1] !== ownerId) ||
-                (gx < size - 1 && owners[idx + 1] !== ownerId) ||
-                (gy > 0 && owners[idx - size] !== ownerId) ||
-                (gy < size - 1 && owners[idx + size] !== ownerId);
-
-              const shade = isEdge ? 0.78 : 1.0;
-              pixelData[p] = Math.round(rgb[0] * shade);
-              pixelData[p + 1] = Math.round(rgb[1] * shade);
-              pixelData[p + 2] = Math.round(rgb[2] * shade);
-              pixelData[p + 3] = 255;
-              continue;
-            }
+          const rgb = ownerId !== 0 ? colorCache.get(ownerId) : undefined;
+          if (rgb) {
+            pixelData[p] = rgb[0];
+            pixelData[p + 1] = rgb[1];
+            pixelData[p + 2] = rgb[2];
+          } else {
+            pixelData[p] = 56;
+            pixelData[p + 1] = 189;
+            pixelData[p + 2] = 248;
           }
 
-          // Clean smooth circular arena surface with subtle concentric rings
-          const wx = mask.maskToWorldCoord(gx);
-          const dist = Math.hypot(wx, wy);
-          const isRing = Math.abs((dist % 7) - 3.5) < 0.08;
-          const radialFade = Math.min(1, dist / arenaRadius) * 6;
-
-          const base = NEUTRAL_A;
-          const boost = isRing ? 10 : 0;
-          pixelData[p] = Math.min(255, Math.round(base[0] + radialFade + boost));
-          pixelData[p + 1] = Math.min(255, Math.round(base[1] + radialFade + boost));
-          pixelData[p + 2] = Math.min(255, Math.round(base[2] + radialFade + boost));
-          pixelData[p + 3] = 255;
+          pixelData[p + 3] = Math.round(Math.max(0, Math.min(1, tempCov[idx])) * 255);
         }
       }
 
       texture.needsUpdate = true;
     },
 
-    updateTrail: (trailPoints, headPos, hexColor, visible) => {
+    updateTrail: (trailPoints, headPos, hexColor, visible, ownerId = 1) => {
+      const ribbon = getRibbon(ownerId);
+
       if (!visible || trailPoints.length === 0) {
-        trailGeo.setDrawRange(0, 0);
-        trailShadowGeo.setDrawRange(0, 0);
+        ribbon.geo.setDrawRange(0, 0);
+        ribbon.shadowGeo.setDrawRange(0, 0);
         return;
       }
 
@@ -220,24 +313,22 @@ export function createArenaRenderer(
       }
       if (headPos) {
         const last = combinedPoints[combinedPoints.length - 1];
-        if (
-          Math.hypot(headPos.x - last.x, headPos.y - last.y) > 0.02
-        ) {
+        if (Math.hypot(headPos.x - last.x, headPos.y - last.y) > 0.02) {
           combinedPoints.push(headPos);
         }
       }
 
       if (combinedPoints.length < 2) {
-        trailGeo.setDrawRange(0, 0);
-        trailShadowGeo.setDrawRange(0, 0);
+        ribbon.geo.setDrawRange(0, 0);
+        ribbon.shadowGeo.setDrawRange(0, 0);
         return;
       }
 
-      trailMat.color.set(hexColor);
+      ribbon.mat.color.set(hexColor);
 
-      const halfWidth = 0.24;
-      const shadowHalfWidth = 0.31;
-      const yMain = 0.09;
+      const halfWidth = 0.22;
+      const shadowHalfWidth = 0.3;
+      const yMain = 0.09 + (ownerId - 1) * 0.005;
       const yShadow = 0.05;
 
       let vIdx = 0;
@@ -260,7 +351,6 @@ export function createArenaRenderer(
         const nx = -dz / len;
         const nz = dx / len;
 
-        // Smooth join widths using segment normals at start and end
         let n0x = nx;
         let n0z = nz;
         if (i > 0) {
@@ -317,25 +407,23 @@ export function createArenaRenderer(
           const r1z = p1.y + n1z * hw;
 
           let o = baseVert * 3;
-          // Tri 1
           arr[o++] = l0x; arr[o++] = y; arr[o++] = l0z;
           arr[o++] = r0x; arr[o++] = y; arr[o++] = r0z;
           arr[o++] = l1x; arr[o++] = y; arr[o++] = l1z;
-          // Tri 2
           arr[o++] = r0x; arr[o++] = y; arr[o++] = r0z;
           arr[o++] = r1x; arr[o++] = y; arr[o++] = r1z;
           arr[o++] = l1x; arr[o++] = y; arr[o++] = l1z;
         };
 
-        writeQuad(trailPositions, halfWidth, yMain, vIdx);
-        writeQuad(trailShadowPositions, shadowHalfWidth, yShadow, vIdx);
+        writeQuad(ribbon.positions, halfWidth, yMain, vIdx);
+        writeQuad(ribbon.shadowPositions, shadowHalfWidth, yShadow, vIdx);
         vIdx += 6;
       }
 
-      trailPosAttr.needsUpdate = true;
-      trailShadowAttr.needsUpdate = true;
-      trailGeo.setDrawRange(0, vIdx);
-      trailShadowGeo.setDrawRange(0, vIdx);
+      ribbon.posAttr.needsUpdate = true;
+      ribbon.shadowAttr.needsUpdate = true;
+      ribbon.geo.setDrawRange(0, vIdx);
+      ribbon.shadowGeo.setDrawRange(0, vIdx);
     },
 
     dispose: () => {
@@ -346,10 +434,8 @@ export function createArenaRenderer(
       baseMat.dispose();
       rimGeo.dispose();
       rimMat.dispose();
-      trailGeo.dispose();
-      trailMat.dispose();
-      trailShadowGeo.dispose();
-      trailShadowMat.dispose();
+      ribbons.forEach((ribbon) => disposeTrailRibbon(ribbon));
+      ribbons.clear();
     },
   };
 }

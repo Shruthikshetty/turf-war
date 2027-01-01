@@ -4,9 +4,11 @@ import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import type { GameEngine } from "@/core";
 import {
   createArenaRenderer,
+  createBotModel,
   createCameraRig,
   createGameScene,
   createPlayerModel,
+  type PlayerModelHandle,
 } from "@/graphics";
 import type { GameSnapshot, OwnerId } from "@/types";
 import { styles } from "./GameCanvas.style";
@@ -115,10 +117,18 @@ export function GameCanvas({
         engine.config.maskSize
       );
       const localPlayer = engine.getLocalPlayer();
-      const playerModel = createPlayerModel(localPlayer?.color ?? "#38BDF8");
+      const playerModels = new Map<OwnerId, PlayerModelHandle>();
+
+      for (let i = 0; i < engine.players.length; i += 1) {
+        const p = engine.players[i];
+        const model = p.isBot
+          ? createBotModel(p.color)
+          : createPlayerModel(p.color);
+        playerModels.set(p.id, model);
+        sceneCtx.scene.add(model.group);
+      }
 
       sceneCtx.scene.add(arenaRenderer.group);
-      sceneCtx.scene.add(playerModel.group);
 
       const ownerColors = new Map<
         OwnerId,
@@ -140,14 +150,12 @@ export function GameCanvas({
       arenaRenderer.syncTexture(engine.mask, ownerColors);
       engine.gridDirty = false;
 
+      for (let i = 0; i < engine.players.length; i += 1) {
+        const p = engine.players[i];
+        const model = playerModels.get(p.id);
+        model?.setPoseAngle(p.position.x, p.position.y, p.angle, 0, true);
+      }
       if (localPlayer) {
-        playerModel.setPoseAngle(
-          localPlayer.position.x,
-          localPlayer.position.y,
-          localPlayer.angle,
-          0,
-          true
-        );
         cameraRig.follow(localPlayer.position.x, localPlayer.position.y, true);
       }
 
@@ -155,7 +163,8 @@ export function GameCanvas({
 
       cleanupRef.current = () => {
         arenaRenderer.dispose();
-        playerModel.dispose();
+        playerModels.forEach((m) => m.dispose());
+        playerModels.clear();
         sceneCtx.dispose();
       };
 
@@ -184,25 +193,27 @@ export function GameCanvas({
           onSnapshot(engine.getSnapshot());
         }
 
-        const activeLocal = engine.getLocalPlayer();
-        if (activeLocal) {
-          const timeSec = now * 0.001;
-          playerModel.group.visible = activeLocal.isAlive;
-          playerModel.setColor(activeLocal.color);
-          playerModel.setPoseAngle(
-            activeLocal.position.x,
-            activeLocal.position.y,
-            activeLocal.angle,
-            timeSec
-          );
+        const timeSec = now * 0.001;
+        for (let i = 0; i < engine.players.length; i += 1) {
+          const p = engine.players[i];
+          const model = playerModels.get(p.id);
+          if (model) {
+            model.group.visible = p.isAlive;
+            model.setColor(p.color);
+            model.setPoseAngle(p.position.x, p.position.y, p.angle, timeSec);
+          }
 
           arenaRenderer.updateTrail(
-            activeLocal.trail,
-            activeLocal.isOutside ? activeLocal.position : null,
-            activeLocal.trailColor,
-            activeLocal.isAlive && activeLocal.isOutside
+            p.trail,
+            p.isOutside ? p.position : null,
+            p.trailColor,
+            p.isAlive && p.isOutside,
+            p.id
           );
+        }
 
+        const activeLocal = engine.getLocalPlayer();
+        if (activeLocal) {
           cameraRig.follow(activeLocal.position.x, activeLocal.position.y);
         }
 

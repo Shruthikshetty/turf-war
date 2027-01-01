@@ -3,6 +3,7 @@ import { Asset } from "expo-asset";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Direction } from "@/types";
 import playerHeroAsset from "../../assets/models/player_hero.glb";
+import chickenHeroAsset from "../../assets/models/hero.glb";
 
 export interface PlayerModelHandle {
   group: THREE.Group;
@@ -80,10 +81,13 @@ function createFallbackAvatar(hexColor: string): {
 }
 
 /**
- * Loads `assets/models/player_hero.glb` asynchronously and swaps it in over
- * a lightweight procedural fallback cube so the hero renders immediately.
+ * Loads a GLB model asynchronously and swaps it in over a lightweight
+ * procedural fallback cube so the character renders immediately.
  */
-export function createPlayerModel(initialColor: string): PlayerModelHandle {
+export function createPlayerModel(
+  initialColor: string,
+  modelAsset: number = playerHeroAsset
+): PlayerModelHandle {
   const root = new THREE.Group();
   const fallback = createFallbackAvatar(initialColor);
   root.add(fallback.group);
@@ -96,7 +100,7 @@ export function createPlayerModel(initialColor: string): PlayerModelHandle {
 
   const loadGlb = async () => {
     try {
-      const asset = Asset.fromModule(playerHeroAsset);
+      const asset = Asset.fromModule(modelAsset);
       if (!asset.downloaded) {
         await asset.downloadAsync();
       }
@@ -206,4 +210,11 @@ export function createPlayerModel(initialColor: string): PlayerModelHandle {
       }
     },
   };
+}
+
+/**
+ * Creates the AI bot avatar loaded from `assets/models/hero.glb` (chicken hero).
+ */
+export function createBotModel(initialColor: string): PlayerModelHandle {
+  return createPlayerModel(initialColor, chickenHeroAsset);
 }

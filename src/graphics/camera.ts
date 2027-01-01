@@ -6,7 +6,7 @@ export interface CameraRig {
   resize: (width: number, height: number) => void;
 }
 
-const CAMERA_OFFSET = new THREE.Vector3(0, 23, 14);
+const CAMERA_OFFSET = new THREE.Vector3(0, 32, 18);
 
 /**
  * Angled top-down 3D camera rig that smoothly follows the player
@@ -14,7 +14,7 @@ const CAMERA_OFFSET = new THREE.Vector3(0, 23, 14);
  */
 export function createCameraRig(width: number, height: number): CameraRig {
   const aspect = height > 0 ? width / height : 1;
-  const camera = new THREE.PerspectiveCamera(48, aspect, 0.1, 140);
+  const camera = new THREE.PerspectiveCamera(48, aspect, 0.1, 180);
 
   const currentTarget = new THREE.Vector3(0, 0, 0);
   const desiredTarget = new THREE.Vector3(0, 0, 0);

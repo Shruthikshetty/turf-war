@@ -7,7 +7,8 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   moveSpeed: 7.4,
   turnSpeed: 5.5,
   trailStep: 0.28,
-  botCount: 0,
+  botCount: 1,
+  matchDurationSec: 180,
   neutralColor: "#231E3E",
   // Legacy fields
   gridSize: 48,

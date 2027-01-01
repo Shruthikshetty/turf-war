@@ -17,7 +17,7 @@ export function GameScreen() {
   const engineRef = useRef<GameEngine | null>(null);
   if (engineRef.current === null) {
     engineRef.current = new GameEngine(
-      { botCount: 0 },
+      { botCount: 1 },
       { name: playerName, color: playerColor }
     );
   }

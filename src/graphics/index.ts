@@ -6,5 +6,5 @@ export { createArenaRenderer } from "./arenaRenderer";
 export type { ArenaRenderer } from "./arenaRenderer";
 export { createGridRenderer } from "./gridRenderer";
 export type { GridRenderer } from "./gridRenderer";
-export { createPlayerModel } from "./playerModel";
+export { createPlayerModel, createBotModel } from "./playerModel";
 export type { PlayerModelHandle } from "./playerModel";

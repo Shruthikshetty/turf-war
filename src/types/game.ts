@@ -70,6 +70,8 @@ export interface GameConfig {
   trailStep: number;
   /** Number of AI bot opponents (0 = solo sandbox). */
   botCount: number;
+  /** Match duration in seconds before round ends (default 180 = 3 min). */
+  matchDurationSec: number;
   neutralColor: string;
   /** Kept for compatibility with existing configs. */
   gridSize: number;
@@ -81,6 +83,7 @@ export interface GameConfig {
 
 export interface GameSnapshot {
   status: GameStatus;
+  timeRemainingSec: number;
   playerPercentage: number;
   playerRank: number;
   leaderboard: LeaderboardEntry[];
