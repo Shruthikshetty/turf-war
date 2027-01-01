@@ -113,3 +113,7 @@ src/
 
 - **Source code:** [MIT License](LICENSE)
 - **Assets (`assets/`) & branding:** All Rights Reserved — see [assets/LICENSE](assets/LICENSE). Do not copy, modify, redistribute, or reuse without written permission.
+
+## demo
+
+<img width="341" height="778" alt="image" src="https://github.com/user-attachments/assets/504a1c7b-1d96-4101-b315-b119e41e27ba" />
