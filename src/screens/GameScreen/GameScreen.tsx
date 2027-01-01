@@ -75,6 +75,15 @@ export function GameScreen() {
     }
 
     const unsubLeave = multiplayerSession.onPlayerLeave((playerId) => {
+      if (isClient && playerId === 1) {
+        multiplayerSession.leaveMatch();
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace("/");
+        }
+        return;
+      }
       engine.removePlayer(playerId);
       setSnapshot(engine.getSnapshot());
     });
@@ -90,6 +99,9 @@ export function GameScreen() {
         engine.onCapture = undefined;
         unsubInput();
         unsubLeave();
+        if (multiplayerSession.role === "host") {
+          multiplayerSession.leaveMatch();
+        }
       };
     }
 
@@ -175,12 +187,15 @@ export function GameScreen() {
   }, [setSnapshot]);
 
   const handleBackToLobby = useCallback(() => {
+    if (isHost) {
+      multiplayerSession.leaveMatch();
+    }
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace("/");
     }
-  }, []);
+  }, [isHost]);
 
   return (
     <View style={styles.container}>

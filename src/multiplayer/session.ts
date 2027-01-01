@@ -419,6 +419,21 @@ export class MultiplayerSession {
     );
   }
 
+  /** Notifies peers when the host leaves an active match so clients don't stall. */
+  public leaveMatch(): void {
+    if (!this.matchActive) {
+      return;
+    }
+    this.matchActive = false;
+    this.pendingCaptures = [];
+    if (this.role === "host" && this.hostTransport) {
+      this.hostTransport.broadcast(
+        { type: "LEAVE", v: 1, playerId: this.localPlayerId },
+        true
+      );
+    }
+  }
+
   public stop(): void {
     this.sessionGen += 1;
     this.clearPendingInput();

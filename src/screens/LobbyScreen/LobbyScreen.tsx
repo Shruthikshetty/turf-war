@@ -279,7 +279,9 @@ export function LobbyScreen() {
             <View style={styles.progressCard}>
               <View style={styles.progressHeaderRow}>
                 <Text style={styles.progressLabel}>
-                  Next Skin: {NEXT_SKIN_TARGET_PCT}% Turf
+                  {bestPercentage >= NEXT_SKIN_TARGET_PCT
+                    ? `Goal Reached: ${NEXT_SKIN_TARGET_PCT}% Turf`
+                    : `Goal: ${NEXT_SKIN_TARGET_PCT}% Turf`}
                 </Text>
                 <Text style={styles.progressValue}>
                   {bestPercentage.toFixed(1)}% / {NEXT_SKIN_TARGET_PCT}%

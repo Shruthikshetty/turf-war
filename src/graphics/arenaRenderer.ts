@@ -317,8 +317,12 @@ export function createArenaRenderer(
         return;
       }
 
-      const localUri = asset.localUri ?? asset.uri;
-      if (!localUri) {
+      const localUri = asset.localUri;
+      if (
+        !localUri ||
+        !localUri.startsWith("file://") ||
+        localUri.startsWith("file:///android_res/")
+      ) {
         return;
       }
       const tex = new THREE.Texture();

@@ -225,8 +225,12 @@ export function createPlayerModel(
               loadedTexture = tex;
             }
           } else {
-            const localUri = texAsset.localUri ?? texAsset.uri;
-            if (localUri) {
+            const localUri = texAsset.localUri;
+            if (
+              localUri &&
+              localUri.startsWith("file://") &&
+              !localUri.startsWith("file:///android_res/")
+            ) {
               const tex = new THREE.Texture();
               tex.image = {
                 localUri,
