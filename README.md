@@ -1,56 +1,92 @@
-# Welcome to your Expo app 👋
+# Turf War
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A Paper.io clone built with React Native, Expo, TypeScript (strict mode), and Three.js via `expo-gl`.
 
-## Get started
+## Tech Stack
 
-1. Install dependencies
+- **Framework:** React Native with Expo (Managed Workflow) + Expo Router
+- **Language:** TypeScript (strict mode)
+- **3D Rendering (planned):** Three.js via `expo-gl` (`InstancedMesh` batching)
+- **Input:** `react-native-gesture-handler` (swipe gestures / virtual joystick)
+- **State:** Zustand (HUD / UI overlays only)
+- **Responsiveness:** `wp`, `hp`, `rf` helpers in `src/utils/responsive.ts`
+
+## Project Structure
+
+```text
+assets/
+├── fonts/              # Custom fonts
+├── icons/              # App and HUD icons
+├── models/             # Low-poly .glb 3D assets (avatars, props)
+└── textures/           # Game textures
+
+src/
+├── app/                # Expo Router routes only
+│   ├── _layout.tsx
+│   └── index.tsx
+├── screens/            # Page UI (each with .tsx, .style.ts, index.ts)
+│   └── GameScreen/
+├── components/         # Reusable UI (each with .tsx, .style.ts, index.ts)
+│   ├── GameCanvas/
+│   ├── HudOverlay/
+│   ├── Joystick/
+│   └── GameOverModal/
+├── core/               # Headless, zero-React game engine
+│   ├── config.ts
+│   ├── grid.ts
+│   ├── collision.ts
+│   ├── ai.ts
+│   └── engine.ts
+├── graphics/           # Three.js scene, camera rig, InstancedMesh renderers
+│   ├── scene.ts
+│   ├── camera.ts
+│   └── gridRenderer.ts
+├── hooks/              # Bridges between headless loop and React lifecycle
+│   ├── useGameLoop.ts
+│   └── useGameControls.ts
+├── store/              # UI/HUD overlay state (Zustand)
+│   └── gameStore.ts
+├── types/              # Centralized TypeScript types
+│   └── game.ts
+└── utils/              # Shared helpers (responsive sizing)
+    └── responsive.ts
+```
+
+## Conventions
+
+- **Routes:** Only route files live in `src/app/`. Screen implementations live in `src/screens/`.
+- **Styling:** Every screen and component separates markup (`Name.tsx`), styles (`Name.style.ts`), and exports (`index.ts`).
+- **Engine isolation:** `src/core/` has zero React imports and runs decoupled inside `requestAnimationFrame`.
+- **Responsive layout:** Use `wp()`, `hp()`, and `rf()` from `@/utils` for sizing and typography.
+
+## MVP Scope
+
+- Flat 2D grid (80×80 default) viewed from an isometric/top-down 3D camera
+- Continuous forward movement with 4-directional turning (no instant 180° reversal)
+- Trail creation outside home territory and flood-fill territory capture on return
+- Eliminations: wall crash, enemy trail cut, self-collision, head-to-head
+- 2–3 heuristic bot opponents
+- Real-time HUD (territory %, leaderboard) and Game Over modal with Play Again
+
+## Getting Started
+
+1. Install dependencies:
 
    ```bash
    npm install
    ```
 
-2. Start the app
+2. Start the Expo dev server:
 
    ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+3. Useful scripts:
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+   ```bash
+   npm run android
+   npm run ios
+   npm run web
+   npm run lint
+   ```
