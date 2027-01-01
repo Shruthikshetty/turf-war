@@ -51,6 +51,24 @@ export interface RemotePlayerSnapshot {
   trail?: Vec2[];
 }
 
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** Canonical rounded/sampled polygon so host and clients rasterize identical geometry. */
+function canonicalizeTrail(trail: Vec2[], maxPoints = 110): Vec2[] {
+  if (trail.length <= maxPoints) {
+    return trail.map((p) => ({ x: round2(p.x), y: round2(p.y) }));
+  }
+  const out: Vec2[] = [];
+  const step = (trail.length - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints; i += 1) {
+    const p = trail[Math.round(i * step)];
+    out.push({ x: round2(p.x), y: round2(p.y) });
+  }
+  return out;
+}
+
 function normalizeAngle(angle: number): number {
   let a = angle;
   while (a > Math.PI) a -= Math.PI * 2;
@@ -480,8 +498,12 @@ export class GameEngine {
 
       if (insideOwn) {
         if (player.isOutside && player.trail.length > 0) {
-          // Close the loop at the exact re-entry point and capture enclosed area!
-          const closedTrail = [...player.trail, { x: nextX, y: nextY }];
+          // Close the loop at the exact re-entry point and rasterize canonical geometry
+          // so the host and every multiplayer client produce identical masks.
+          const closedTrail = canonicalizeTrail(
+            [...player.trail, { x: nextX, y: nextY }],
+            110,
+          );
           this.mask.captureLoop(player.id, closedTrail);
           this.onCapture?.(player.id, closedTrail);
           player.trail = [];

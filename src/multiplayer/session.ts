@@ -470,7 +470,14 @@ export class MultiplayerSession {
     if (msg.type === "JOIN_REQUEST") {
       const existing = this.players.find((p) => p.clientId === msg.clientId);
       if (existing) {
-        this.peerToPlayerId.set(peer.id, existing.id);
+        if (existing.isHost || this.peerToPlayerId.get(peer.id) !== existing.id) {
+          this.hostTransport.sendTo(
+            peer.id,
+            { type: "JOIN_REJECT", v: 1, reason: "Player ID already in use" },
+            true
+          );
+          return;
+        }
         this.hostTransport.sendTo(
           peer.id,
           { type: "JOIN_ACCEPT", v: 1, playerId: existing.id, players: this.players },
