@@ -8,7 +8,7 @@ import {
   type CalloutItem,
 } from "@/components";
 import { getMapById, getModifierById, getPowerUpDef } from "@/constants";
-import { DEFAULT_GAME_CONFIG, GameEngine } from "@/core";
+import { DEFAULT_GAME_CONFIG, didLocalPlayerWin, GameEngine } from "@/core";
 import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { getLevelFromXp, useGameStore } from "@/store";
@@ -134,6 +134,55 @@ export default function GameScreen() {
     });
   }, [isMultiplayer, playerName, playerColor]);
 
+  const handleSnapshot = useCallback(
+    (next: GameSnapshot) => {
+      const soundOn = soundEnabledRef.current;
+
+      // Pre-match 3-2-1-GO! audio & haptics
+      if (next.status === "playing") {
+        if (
+          next.countdownSec > 0 &&
+          next.countdownSec !== lastCountdownSecRef.current
+        ) {
+          lastCountdownSecRef.current = next.countdownSec;
+          hapticTap();
+          playSfx("tick", soundOn);
+        } else if (next.countdownSec === 0 && lastCountdownSecRef.current > 0) {
+          lastCountdownSecRef.current = 0;
+          hapticCapture();
+          playSfx("countdown_go", soundOn);
+        }
+      }
+
+      if (
+        next.status === "playing" &&
+        next.countdownSec === 0 &&
+        next.timeRemainingSec <= 10 &&
+        next.timeRemainingSec > 0 &&
+        next.timeRemainingSec !== lastTickSecondRef.current
+      ) {
+        lastTickSecondRef.current = next.timeRemainingSec;
+        hapticTap();
+        playSfx("warning_tick", soundOn);
+      }
+
+      if (prevStatusRef.current === "playing" && next.status === "gameover") {
+        const didWin = didLocalPlayerWin(next);
+        if (didWin) {
+          hapticVictory();
+          playSfx("victory", soundOn);
+        } else {
+          hapticGameOver();
+          playSfx("defeat", soundOn);
+        }
+      }
+
+      prevStatusRef.current = next.status;
+      setSnapshot(next);
+    },
+    [setSnapshot],
+  );
+
   // Wire authoritative multiplayer events
   useEffect(() => {
     const engine = engineRef.current;
@@ -148,7 +197,7 @@ export default function GameScreen() {
         return;
       }
       engine.removePlayer(playerId);
-      setSnapshot(engine.getSnapshot());
+      handleSnapshot(engine.getSnapshot());
     });
 
     if (isHost) {
@@ -178,13 +227,13 @@ export default function GameScreen() {
         })),
       );
       if (dirty) {
-        setSnapshot(engine.getSnapshot());
+        handleSnapshot(engine.getSnapshot());
       }
     });
 
     const unsubCapture = multiplayerSession.onCapture((playerId, points) => {
       engine.applyRemoteCapture(playerId, unpackTrail(points));
-      setSnapshot(engine.getSnapshot());
+      handleSnapshot(engine.getSnapshot());
     });
 
     return () => {
@@ -192,7 +241,7 @@ export default function GameScreen() {
       unsubCapture();
       unsubLeave();
     };
-  }, [isClient, isHost, isMultiplayer, safeBack, setSnapshot]);
+  }, [handleSnapshot, isClient, isHost, isMultiplayer, safeBack]);
 
   const handleHostTick = useCallback(
     (engine: GameEngine) => {
@@ -231,60 +280,6 @@ export default function GameScreen() {
       );
     },
     [isClient, isMultiplayer],
-  );
-
-  const handleSnapshot = useCallback(
-    (next: GameSnapshot) => {
-      const soundOn = soundEnabledRef.current;
-
-      // Pre-match 3-2-1-GO! audio & haptics
-      if (next.status === "playing") {
-        if (
-          next.countdownSec > 0 &&
-          next.countdownSec !== lastCountdownSecRef.current
-        ) {
-          lastCountdownSecRef.current = next.countdownSec;
-          hapticTap();
-          playSfx("tick", soundOn);
-        } else if (next.countdownSec === 0 && lastCountdownSecRef.current > 0) {
-          lastCountdownSecRef.current = 0;
-          hapticCapture();
-          playSfx("countdown_go", soundOn);
-        }
-      }
-
-      if (
-        next.status === "playing" &&
-        next.countdownSec === 0 &&
-        next.timeRemainingSec <= 10 &&
-        next.timeRemainingSec > 0 &&
-        next.timeRemainingSec !== lastTickSecondRef.current
-      ) {
-        lastTickSecondRef.current = next.timeRemainingSec;
-        hapticTap();
-        playSfx("warning_tick", soundOn);
-      }
-
-      if (
-        prevStatusRef.current === "playing" &&
-        next.status === "gameover"
-      ) {
-        const localEntry = next.leaderboard.find((e) => e.isLocalPlayer);
-        const didWin =
-          next.playerRank === 1 && (localEntry?.isAlive ?? false);
-        if (didWin) {
-          hapticVictory();
-          playSfx("victory", soundOn);
-        } else {
-          hapticGameOver();
-          playSfx("defeat", soundOn);
-        }
-      }
-
-      prevStatusRef.current = next.status;
-      setSnapshot(next);
-    },
-    [setSnapshot],
   );
 
   const handleGameEvent = useCallback((event: GameEvent) => {
@@ -444,10 +439,7 @@ export default function GameScreen() {
         kills={snapshot.playerKills}
         coinsEarned={lastMatchCoins}
         rank={snapshot.playerRank}
-        didWin={
-          snapshot.playerRank === 1 &&
-          (snapshot.leaderboard.find((e) => e.isLocalPlayer)?.isAlive ?? false)
-        }
+        didWin={didLocalPlayerWin(snapshot)}
         onPlayAgain={handlePlayAgain}
         onLobby={handleBackToLobby}
       />

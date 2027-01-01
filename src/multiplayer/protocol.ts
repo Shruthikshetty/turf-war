@@ -1,5 +1,5 @@
 import type { ArenaShape, GameStatus, OwnerId, Vec2 } from "@/types";
-import type { MapId } from "@/constants";
+import { ARENA_MAPS, getMapById, type MapId } from "@/constants";
 
 export const DEFAULT_UDP_PORT = 41234;
 export const MAX_LOCAL_PLAYERS = 4;
@@ -160,6 +160,32 @@ function isOptionalSeq(v: unknown): boolean {
   return v === undefined || isNonNegativeInt(v);
 }
 
+const VALID_ARENA_SHAPES = new Set<ArenaShape>([
+  "circle",
+  "island",
+  "clover",
+  "peanut",
+  "starfish",
+  "waves",
+]);
+
+const VALID_MAP_IDS = new Set<string>(ARENA_MAPS.map((m) => m.id));
+
+function isOptionalArenaShape(v: unknown): boolean {
+  return (
+    v === undefined ||
+    (typeof v === "string" && VALID_ARENA_SHAPES.has(v as ArenaShape))
+  );
+}
+
+function isOptionalMapId(v: unknown): boolean {
+  return v === undefined || (typeof v === "string" && VALID_MAP_IDS.has(v));
+}
+
+function isOptionalFiniteNumber(v: unknown): boolean {
+  return v === undefined || isFiniteNumber(v);
+}
+
 function isGameStatus(v: unknown): v is GameStatus {
   return v === "idle" || v === "playing" || v === "gameover";
 }
@@ -260,18 +286,32 @@ export function decodeMessage(raw: string): NetMessage | null {
           ? (msg as unknown as NetMessage)
           : null;
 
-      case "START_MATCH":
-        return isOptionalSeq(msg.seq) &&
-          isPlayersArray(msg.players, isNetworkPlayerInfo) &&
-          isFiniteNumber(msg.arenaRadius) &&
-          msg.arenaRadius > 0 &&
-          isNonNegativeInt(msg.maskSize) &&
-          msg.maskSize > 0 &&
-          isFiniteNumber(msg.matchDurationSec) &&
-          msg.matchDurationSec > 0 &&
-          isFiniteNumber(msg.startedAtMs)
-          ? (msg as unknown as NetMessage)
-          : null;
+      case "START_MATCH": {
+        if (
+          !isOptionalSeq(msg.seq) ||
+          !isPlayersArray(msg.players, isNetworkPlayerInfo) ||
+          !isFiniteNumber(msg.arenaRadius) ||
+          msg.arenaRadius <= 0 ||
+          !isOptionalArenaShape(msg.arenaShape) ||
+          !isOptionalMapId(msg.mapId) ||
+          !isOptionalFiniteNumber(msg.arenaSeed) ||
+          !isNonNegativeInt(msg.maskSize) ||
+          msg.maskSize <= 0 ||
+          !isFiniteNumber(msg.matchDurationSec) ||
+          msg.matchDurationSec <= 0 ||
+          !isFiniteNumber(msg.startedAtMs)
+        ) {
+          return null;
+        }
+        // Reject conflicting mapId and arenaShape so engine and renderer agree
+        if (msg.mapId !== undefined && msg.arenaShape !== undefined) {
+          const mapShape = getMapById(msg.mapId as MapId).shape;
+          if (msg.arenaShape !== mapShape) {
+            return null;
+          }
+        }
+        return msg as unknown as NetMessage;
+      }
 
       case "INPUT":
         return isOwnerId(msg.playerId) &&

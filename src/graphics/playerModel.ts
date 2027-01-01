@@ -394,6 +394,9 @@ export function createPlayerModel(
       root.add(model);
       onLoaded?.();
     } catch (error) {
+      if (disposed) {
+        return;
+      }
       console.warn("[playerModel] Failed to load GLB:", error);
       if (!showFallback) {
         root.add(fallback.group);

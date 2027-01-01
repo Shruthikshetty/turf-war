@@ -14,10 +14,7 @@ import type {
   TeamId,
   Vec2,
 } from "@/types";
-import {
-  getArenaBoundaryRadiusAt,
-  getArenaRadiusAtAngle,
-} from "./arenaShape";
+import { getArenaBoundaryRadiusAt, getArenaRadiusAtAngle } from "./arenaShape";
 import {
   computeBotTargetAngle,
   createBotBrain,
@@ -109,6 +106,64 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** Deterministic Mulberry32 PRNG so all peers with the same arenaSeed generate identical spawns. */
+function createSeededRandom(seed: number): () => number {
+  let state = (Math.floor(seed) || 1) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Computes whether the local player won the match.
+ * Uses combined team territory when teams exist, and individual rank otherwise.
+ */
+export function didLocalPlayerWin(snapshot: GameSnapshot): boolean {
+  const localEntry = snapshot.leaderboard.find((e) => e.isLocalPlayer);
+  if (!localEntry) {
+    return false;
+  }
+  if (localEntry.teamId === undefined) {
+    return snapshot.playerRank === 1 && localEntry.isAlive;
+  }
+
+  const teamTotals = new Map<TeamId, number>();
+  let localTeamAlive = false;
+  let otherTeamAlive = false;
+  for (let i = 0; i < snapshot.leaderboard.length; i += 1) {
+    const entry = snapshot.leaderboard[i];
+    if (entry.teamId === undefined) {
+      continue;
+    }
+    teamTotals.set(
+      entry.teamId,
+      (teamTotals.get(entry.teamId) ?? 0) + entry.ownedCount,
+    );
+    if (entry.isAlive) {
+      if (entry.teamId === localEntry.teamId) {
+        localTeamAlive = true;
+      } else {
+        otherTeamAlive = true;
+      }
+    }
+  }
+
+  if (!localTeamAlive && otherTeamAlive) {
+    return false;
+  }
+
+  const localTotal = teamTotals.get(localEntry.teamId) ?? 0;
+  for (const [teamId, total] of teamTotals.entries()) {
+    if (teamId !== localEntry.teamId && total >= localTotal) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function generateSpawnPoints(
   count: number,
   arenaRadius: number,
@@ -116,13 +171,14 @@ function generateSpawnPoints(
   arenaShape: ArenaShape = "circle",
   arenaSeed = 1,
 ): Vec2[] {
+  const rand = createSeededRandom(arenaSeed);
   const safeCount = Math.max(1, count);
-  const baseAngle = Math.random() * Math.PI * 2;
+  const baseAngle = rand() * Math.PI * 2;
   const angleStep = (Math.PI * 2) / safeCount;
   const points: Vec2[] = [];
 
   for (let i = 0; i < safeCount; i += 1) {
-    const jitterAngle = (Math.random() - 0.5) * angleStep * 0.24;
+    const jitterAngle = (rand() - 0.5) * angleStep * 0.24;
     const angle = baseAngle + i * angleStep + jitterAngle;
     const shapeMaxR = getArenaRadiusAtAngle(
       angle,
@@ -134,7 +190,7 @@ function generateSpawnPoints(
       shapeMaxR - spawnRadius - 2.2,
       Math.max(spawnRadius * 2.8, shapeMaxR * 0.56),
     );
-    const jitterRadius = (Math.random() - 0.5) * 1.8;
+    const jitterRadius = (rand() - 0.5) * 1.8;
     const radius = Math.max(
       spawnRadius + 2.0,
       Math.min(shapeMaxR - spawnRadius - 1.8, targetR + jitterRadius),
@@ -145,9 +201,9 @@ function generateSpawnPoints(
     });
   }
 
-  // Shuffle so player 1 doesn't always take the same slot
+  // Shuffle deterministically so player 1 doesn't always take the same slot
   for (let i = points.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rand() * (i + 1));
     const tmp = points[i];
     points[i] = points[j];
     points[j] = tmp;
@@ -528,11 +584,32 @@ export class GameEngine {
       return false;
     }
     const player = this.players.find((p) => p.id === playerId);
+    const beforeCells = player?.ownedCount ?? 0;
     const friendlyIds = player ? this.getFriendlyIds(player) : [playerId];
     this.mask.captureLoop(playerId, points, friendlyIds);
     this.refreshOwnedCounts();
     this.lastMaskVersion = this.mask.version;
     this.gridDirty = true;
+
+    if (player) {
+      const cellsGained = Math.max(0, player.ownedCount - beforeCells);
+      const percentGained =
+        this.mask.totalArenaCells > 0
+          ? (cellsGained / this.mask.totalArenaCells) * 100
+          : 0;
+      const lastPoint = points[points.length - 1];
+      this.pendingEvents.push({
+        type: "capture",
+        playerId: player.id,
+        position: { x: lastPoint.x, y: lastPoint.y },
+        color: player.color,
+        cellsGained,
+        percentGained,
+        isLocal: player.id === this.localPlayerId,
+        bonusCoins: 0,
+        isDouble: false,
+      });
+    }
     return true;
   }
 
@@ -551,12 +628,20 @@ export class GameEngine {
     this.timeRemainingSec = timeRemainingSec;
     this.status = status;
 
+    const killGainers: PlayerState[] = [];
+    const eliminated: { player: PlayerState; position: Vec2 }[] = [];
+    const respawned: PlayerState[] = [];
+
     for (let i = 0; i < remotePlayers.length; i += 1) {
       const rp = remotePlayers[i];
       const player = this.players.find((p) => p.id === rp.id);
       if (!player) {
         continue;
       }
+      const wasAlive = player.isAlive;
+      const prevKills = player.kills;
+      const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
+
       if (
         player.ownedCount !== rp.ownedCount ||
         player.isAlive !== rp.isAlive ||
@@ -573,6 +658,9 @@ export class GameEngine {
       player.isAlive = rp.isAlive;
       player.ownedCount = rp.ownedCount;
       if (rp.kills !== undefined) {
+        if (rp.kills > prevKills) {
+          killGainers.push(player);
+        }
         player.kills = rp.kills;
       }
       if (rp.isOutside && rp.trail) {
@@ -580,6 +668,40 @@ export class GameEngine {
       } else if (!rp.isOutside) {
         player.trail = [];
       }
+
+      if (wasAlive && !rp.isAlive) {
+        eliminated.push({ player, position: prevPos });
+      } else if (!wasAlive && rp.isAlive) {
+        respawned.push(player);
+      }
+    }
+
+    for (let i = 0; i < eliminated.length; i += 1) {
+      const { player: victim, position } = eliminated[i];
+      const killer =
+        killGainers.find((k) => k.id !== victim.id) ?? killGainers[0] ?? null;
+      this.pendingEvents.push({
+        type: "elimination",
+        killerId: killer?.id ?? 0,
+        victimId: victim.id,
+        position,
+        color: victim.color,
+        killerIsLocal: killer?.id === this.localPlayerId,
+        victimIsLocal: victim.id === this.localPlayerId,
+        killStreak: 1,
+        coinsAwarded: COINS_PER_KILL,
+      });
+    }
+
+    for (let i = 0; i < respawned.length; i += 1) {
+      const player = respawned[i];
+      this.pendingEvents.push({
+        type: "respawn",
+        playerId: player.id,
+        position: { x: player.position.x, y: player.position.y },
+        color: player.color,
+        isLocal: player.id === this.localPlayerId,
+      });
     }
 
     return dirty;
@@ -747,8 +869,10 @@ export class GameEngine {
         this.config.arenaSeed ?? 1,
       );
       const dr = (rPlus - rMinus) / (2 * eps);
-      const tRawX = dr * Math.cos(posAngle) - localBoundaryR * Math.sin(posAngle);
-      const tRawY = dr * Math.sin(posAngle) + localBoundaryR * Math.cos(posAngle);
+      const tRawX =
+        dr * Math.cos(posAngle) - localBoundaryR * Math.sin(posAngle);
+      const tRawY =
+        dr * Math.sin(posAngle) + localBoundaryR * Math.cos(posAngle);
       const tLen = Math.hypot(tRawX, tRawY) || 1;
       const tx = tRawX / tLen;
       const ty = tRawY / tLen;
@@ -776,7 +900,11 @@ export class GameEngine {
       }
 
       // Smoothly glide heading along the wall tangent when hugging corners
-      if (!steeringInward && prevDist >= rimThreshold && headingOutward > 0.02) {
+      if (
+        !steeringInward &&
+        prevDist >= rimThreshold &&
+        headingOutward > 0.02
+      ) {
         const targetDotT =
           tx * Math.cos(player.targetAngle) + ty * Math.sin(player.targetAngle);
         const headingDotT =
@@ -892,7 +1020,8 @@ export class GameEngine {
           player.kills += 1;
           const prevStreak = this.killStreaks.get(player.id);
           const nextStreak =
-            prevStreak && this.elapsedSec - prevStreak.lastTime <= STREAK_WINDOW_SEC
+            prevStreak &&
+            this.elapsedSec - prevStreak.lastTime <= STREAK_WINDOW_SEC
               ? prevStreak.count + 1
               : 1;
           this.killStreaks.set(player.id, {
@@ -908,7 +1037,10 @@ export class GameEngine {
                   ? 1.5
                   : 1;
           const coinsAwarded = Math.round(COINS_PER_KILL * streakMult);
-          if (player.id === this.localPlayerId && coinsAwarded > COINS_PER_KILL) {
+          if (
+            player.id === this.localPlayerId &&
+            coinsAwarded > COINS_PER_KILL
+          ) {
             this.bonusCoins += coinsAwarded - COINS_PER_KILL;
           }
 
@@ -1220,7 +1352,10 @@ export class GameEngine {
         arenaShape,
         this.config.arenaSeed ?? 1,
       ) - 3.2;
-    const radius = Math.max(2.0, Math.sqrt(Math.random()) * Math.max(2.0, maxR));
+    const radius = Math.max(
+      2.0,
+      Math.sqrt(Math.random()) * Math.max(2.0, maxR),
+    );
     this.pickups.push({
       id: this.nextPickupId++,
       type,
@@ -1282,7 +1417,10 @@ export class GameEngine {
       );
       this.gridDirty = true;
     } else if (
-      !this.isFriendlyOwner(player, this.mask.getOwnerAt(baseSpawn.x, baseSpawn.y))
+      !this.isFriendlyOwner(
+        player,
+        this.mask.getOwnerAt(baseSpawn.x, baseSpawn.y),
+      )
     ) {
       spawn = this.findNearestOwnedPoint(player.id, baseSpawn) ?? baseSpawn;
     }
@@ -1319,7 +1457,9 @@ export class GameEngine {
 
   public getSnapshot(): GameSnapshot {
     const totalCells = Math.max(1, this.mask.totalArenaCells);
-    const sorted = [...this.players].sort((a, b) => b.ownedCount - a.ownedCount);
+    const sorted = [...this.players].sort(
+      (a, b) => b.ownedCount - a.ownedCount,
+    );
 
     const leaderboard: LeaderboardEntry[] = sorted.map((player, index) => ({
       id: player.id,

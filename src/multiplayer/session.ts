@@ -9,7 +9,12 @@ import {
   type NetworkPlayerInfo,
   type NetworkPlayerState,
 } from "./protocol";
-import type { ClientTransport, DiscoveredRoom, HostTransport, PeerEndpoint } from "./transport";
+import type {
+  ClientTransport,
+  DiscoveredRoom,
+  HostTransport,
+  PeerEndpoint,
+} from "./transport";
 import { UdpClientTransport, UdpHostTransport } from "./udpTransport";
 
 export type MultiplayerRole = "none" | "host" | "client";
@@ -195,7 +200,7 @@ export class MultiplayerSession {
 
   public async discoverRooms(
     onRoom: (room: DiscoveredRoom) => void,
-    transport?: ClientTransport
+    transport?: ClientTransport,
   ): Promise<void> {
     if (!this.clientTransport) {
       this.clientTransport = transport ?? new UdpClientTransport();
@@ -222,7 +227,10 @@ export class MultiplayerSession {
     this.pendingClientTransport = transport;
 
     try {
-      await transport.connect(profile.address, profile.port ?? DEFAULT_UDP_PORT);
+      await transport.connect(
+        profile.address,
+        profile.port ?? DEFAULT_UDP_PORT,
+      );
     } catch (err) {
       if (this.pendingClientTransport === transport) {
         this.pendingClientTransport = null;
@@ -251,7 +259,11 @@ export class MultiplayerSession {
         if (this.pendingJoin?.timer === timer) {
           this.pendingJoin = null;
           this.stop();
-          reject(new Error("Join request timed out. Check the host IP and hotspot connection."));
+          reject(
+            new Error(
+              "Join request timed out. Check the host IP and hotspot connection.",
+            ),
+          );
         }
       }, JOIN_TIMEOUT_MS);
 
@@ -266,7 +278,7 @@ export class MultiplayerSession {
           color: profile.color,
           characterId: profile.characterId,
         },
-        true
+        true,
       );
     });
   }
@@ -278,11 +290,17 @@ export class MultiplayerSession {
 
     const matchPlayers: NetworkPlayerInfo[] = [...this.players];
     // Auto-fill odd player counts with 1 bot so every match has an even count (2 or 4).
-    if (matchPlayers.length % 2 === 1 && matchPlayers.length < MAX_LOCAL_PLAYERS) {
-      const usedColors = new Set(matchPlayers.map((p) => p.color.toUpperCase()));
+    if (
+      matchPlayers.length % 2 === 1 &&
+      matchPlayers.length < MAX_LOCAL_PLAYERS
+    ) {
+      const usedColors = new Set(
+        matchPlayers.map((p) => p.color.toUpperCase()),
+      );
       const botPalette =
-        PLAYER_PALETTES.find((pal) => !usedColors.has(pal.color.toUpperCase())) ??
-        PLAYER_PALETTES[1];
+        PLAYER_PALETTES.find(
+          (pal) => !usedColors.has(pal.color.toUpperCase()),
+        ) ?? PLAYER_PALETTES[1];
       matchPlayers.push({
         id: this.allocatePlayerIdFrom(matchPlayers),
         clientId: `bot-${Date.now()}`,
@@ -324,7 +342,7 @@ export class MultiplayerSession {
         v: 1,
         ...payload,
       },
-      true
+      true,
     );
     this.matchStartListeners.forEach((cb) => cb(payload));
   }
@@ -369,7 +387,7 @@ export class MultiplayerSession {
         seq: this.inputSeq,
         angle,
       },
-      false
+      false,
     );
   }
 
@@ -400,7 +418,7 @@ export class MultiplayerSession {
     timeRemainingSec: number,
     status: GameStatus,
     players: NetworkPlayerState[],
-    force = false
+    force = false,
   ): void {
     if (this.role !== "host" || !this.hostTransport) {
       return;
@@ -420,7 +438,7 @@ export class MultiplayerSession {
         status,
         players,
       },
-      false
+      false,
     );
   }
 
@@ -438,7 +456,7 @@ export class MultiplayerSession {
         playerId,
         points: packTrail(trail, 110),
       },
-      true
+      true,
     );
   }
 
@@ -452,7 +470,7 @@ export class MultiplayerSession {
     if (this.role === "host" && this.hostTransport) {
       this.hostTransport.broadcast(
         { type: "LEAVE", v: 1, playerId: this.localPlayerId },
-        true
+        true,
       );
     }
   }
@@ -464,7 +482,7 @@ export class MultiplayerSession {
     if (this.role === "client" && this.clientTransport?.isConnected()) {
       this.clientTransport.send(
         { type: "LEAVE", v: 1, playerId: this.localPlayerId },
-        false
+        false,
       );
     }
     this.unsubTransport?.();
@@ -493,18 +511,26 @@ export class MultiplayerSession {
     if (msg.type === "JOIN_REQUEST") {
       const existing = this.players.find((p) => p.clientId === msg.clientId);
       if (existing) {
-        if (existing.isHost || this.peerToPlayerId.get(peer.id) !== existing.id) {
+        if (
+          existing.isHost ||
+          this.peerToPlayerId.get(peer.id) !== existing.id
+        ) {
           this.hostTransport.sendTo(
             peer.id,
             { type: "JOIN_REJECT", v: 1, reason: "Player ID already in use" },
-            true
+            true,
           );
           return;
         }
         this.hostTransport.sendTo(
           peer.id,
-          { type: "JOIN_ACCEPT", v: 1, playerId: existing.id, players: this.players },
-          true
+          {
+            type: "JOIN_ACCEPT",
+            v: 1,
+            playerId: existing.id,
+            players: this.players,
+          },
+          true,
         );
         return;
       }
@@ -513,20 +539,20 @@ export class MultiplayerSession {
         this.hostTransport.sendTo(
           peer.id,
           { type: "JOIN_REJECT", v: 1, reason: "Room is full" },
-          true
+          true,
         );
         return;
       }
 
       const nextId = this.allocatePlayerId();
       const usedColors = new Set(
-        this.players.map((p) => p.color.toUpperCase())
+        this.players.map((p) => p.color.toUpperCase()),
       );
       let assignedColor = msg.color;
       if (!assignedColor || usedColors.has(assignedColor.toUpperCase())) {
         const fallback =
           PLAYER_PALETTES.find(
-            (pal) => !usedColors.has(pal.color.toUpperCase())
+            (pal) => !usedColors.has(pal.color.toUpperCase()),
           ) ?? PLAYER_PALETTES[(nextId - 1) % PLAYER_PALETTES.length];
         assignedColor = fallback.color;
       }
@@ -546,11 +572,11 @@ export class MultiplayerSession {
       this.hostTransport.sendTo(
         peer.id,
         { type: "JOIN_ACCEPT", v: 1, playerId: nextId, players: this.players },
-        true
+        true,
       );
       this.hostTransport.broadcast(
         { type: "LOBBY_UPDATE", v: 1, players: this.players },
-        true
+        true,
       );
       this.emitLobby();
       return;
@@ -581,12 +607,12 @@ export class MultiplayerSession {
       this.syncDiscoveryInfo();
       this.hostTransport.broadcast(
         { type: "LOBBY_UPDATE", v: 1, players: this.players },
-        true
+        true,
       );
       if (this.matchActive) {
         this.hostTransport.broadcast(
           { type: "LEAVE", v: 1, playerId: leavingId },
-          true
+          true,
         );
         this.playerLeaveListeners.forEach((cb) => cb(leavingId));
       }
@@ -628,10 +654,18 @@ export class MultiplayerSession {
         this.localPlayerId = self.id;
       }
       this.matchActive = true;
-      this.currentMapId = msg.mapId ?? DEFAULT_MAP_ID;
-      this.currentArenaShape = msg.arenaShape ?? getMapById(this.currentMapId).shape;
+      const resolvedMap = getMapById(msg.mapId ?? DEFAULT_MAP_ID);
+      const canonicalShape =
+        msg.mapId !== undefined
+          ? resolvedMap.shape
+          : (msg.arenaShape ?? resolvedMap.shape);
+      this.currentMapId = resolvedMap.id;
+      this.currentArenaShape = canonicalShape;
       this.currentArenaRadius = msg.arenaRadius;
-      this.currentArenaSeed = msg.arenaSeed ?? 1;
+      this.currentArenaSeed =
+        msg.arenaSeed !== undefined && Number.isFinite(msg.arenaSeed)
+          ? msg.arenaSeed
+          : 1;
       this.lastAcceptedStateTick = -1;
       this.pendingCaptures = [];
       this.emitLobby();
@@ -645,7 +679,7 @@ export class MultiplayerSession {
           maskSize: msg.maskSize,
           matchDurationSec: msg.matchDurationSec,
           startedAtMs: msg.startedAtMs,
-        })
+        }),
       );
       return;
     }
@@ -664,14 +698,17 @@ export class MultiplayerSession {
           timeRemainingSec: msg.timeRemainingSec,
           status: msg.status,
           players: msg.players,
-        })
+        }),
       );
       return;
     }
     if (msg.type === "CAPTURE") {
       if (this.captureListeners.size === 0) {
         if (this.pendingCaptures.length < MAX_PENDING_CAPTURES) {
-          this.pendingCaptures.push({ playerId: msg.playerId, points: msg.points });
+          this.pendingCaptures.push({
+            playerId: msg.playerId,
+            points: msg.points,
+          });
         }
         return;
       }

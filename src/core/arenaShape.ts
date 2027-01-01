@@ -87,6 +87,30 @@ export function isInsideArena(
   return x * x + y * y <= maxR * maxR;
 }
 
+/**
+ * Returns a half-extent (world units) guaranteed to contain the entire arena shape.
+ * Matches `baseRadius` for circular arenas and tightly bounds protruding lobes otherwise.
+ */
+export function getArenaMaskExtent(
+  baseRadius: number,
+  shape: ArenaShape = "circle",
+  seed = 1,
+): number {
+  if (shape === "circle") {
+    return baseRadius;
+  }
+  const samples = 180;
+  let maxR = baseRadius;
+  for (let i = 0; i < samples; i += 1) {
+    const angle = (i / samples) * Math.PI * 2;
+    const r = getArenaRadiusAtAngle(angle, baseRadius, shape, seed);
+    if (r > maxR) {
+      maxR = r;
+    }
+  }
+  return maxR * 1.02;
+}
+
 export function getArenaOutlinePoints(
   baseRadius: number,
   shape: ArenaShape = "circle",

@@ -15,7 +15,9 @@ export default function RootLayout() {
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadSfx();
-      syncMusic(soundEnabled);
+      if (AppState.currentState === "active") {
+        syncMusic(soundEnabled);
+      }
     }, 300);
     return () => clearTimeout(timer);
   }, [soundEnabled]);

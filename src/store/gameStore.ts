@@ -13,6 +13,7 @@ import {
 import {
   COINS_PER_KILL,
   COINS_PER_WIN,
+  didLocalPlayerWin,
   LEVEL_MILESTONE_COIN_BONUS,
   LEVEL_MILESTONE_INTERVAL,
   PLAYER_PALETTES,
@@ -24,6 +25,45 @@ import {
 } from "@/core";
 import type { GameSnapshot, MatchModifierId, MatchSize } from "@/types";
 import { appStorage } from "./storage";
+
+let hasHydrated = false;
+const pendingProfileMutations: (() => void)[] = [];
+
+function runOrDeferProfileMutation(mutation: () => void): void {
+  if (hasHydrated) {
+    mutation();
+  } else {
+    pendingProfileMutations.push(mutation);
+  }
+}
+
+const guardedStorage = {
+  getItem: async (name: string): Promise<string | null> => {
+    try {
+      const raw = await appStorage.getItem(name);
+      if (raw === null) {
+        return null;
+      }
+      JSON.parse(raw);
+      return raw;
+    } catch (error) {
+      console.warn("[gameStore] Corrupt or unreadable profile; using defaults:", error);
+      return null;
+    }
+  },
+  setItem: async (name: string, value: string): Promise<void> => {
+    if (!hasHydrated) {
+      return;
+    }
+    await appStorage.setItem(name, value);
+  },
+  removeItem: async (name: string): Promise<void> => {
+    if (!hasHydrated) {
+      return;
+    }
+    await appStorage.removeItem(name);
+  },
+};
 
 export function getLevelFromXp(xp: number): number {
   return Math.max(1, Math.floor(xp / XP_PER_LEVEL) + 1);
@@ -90,25 +130,37 @@ export const useGameStore = create<GameStoreState>()(
       lastMatchCoins: 0,
       soundEnabled: true,
       snapshot: INITIAL_SNAPSHOT,
-      setPlayerName: (playerName) => set({ playerName }),
-      setPlayerColor: (playerColor) => set({ playerColor }),
+      setPlayerName: (playerName) =>
+        runOrDeferProfileMutation(() => set({ playerName })),
+      setPlayerColor: (playerColor) =>
+        runOrDeferProfileMutation(() => set({ playerColor })),
       setSelectedCharacterId: (selectedCharacterId) =>
-        set((state) => {
-          const isUnlocked =
-            state.unlockedCharacterIds.includes(selectedCharacterId) ||
-            getCharacterById(selectedCharacterId).price === 0;
-          return isUnlocked ? { selectedCharacterId } : state;
-        }),
+        runOrDeferProfileMutation(() =>
+          set((state) => {
+            const isUnlocked =
+              state.unlockedCharacterIds.includes(selectedCharacterId) ||
+              getCharacterById(selectedCharacterId).price === 0;
+            return isUnlocked ? { selectedCharacterId } : state;
+          }),
+        ),
       setSelectedMapId: (selectedMapId) =>
-        set((state) => {
-          const level = getLevelFromXp(state.xp);
-          const map = getMapById(selectedMapId);
-          return level >= map.unlockLevel ? { selectedMapId } : state;
-        }),
+        runOrDeferProfileMutation(() =>
+          set((state) => {
+            const level = getLevelFromXp(state.xp);
+            const map = getMapById(selectedMapId);
+            return level >= map.unlockLevel ? { selectedMapId } : state;
+          }),
+        ),
       setSelectedModifierId: (selectedModifierId) =>
-        set({ selectedModifierId: getModifierById(selectedModifierId).id }),
-      setMatchSize: (matchSize) => set({ matchSize }),
+        runOrDeferProfileMutation(() =>
+          set({ selectedModifierId: getModifierById(selectedModifierId).id }),
+        ),
+      setMatchSize: (matchSize) =>
+        runOrDeferProfileMutation(() => set({ matchSize })),
       unlockCharacter: (id) => {
+        if (!hasHydrated) {
+          return false;
+        }
         const state = get();
         const character = getCharacterById(id);
         if (
@@ -129,14 +181,14 @@ export const useGameStore = create<GameStoreState>()(
         return true;
       },
       toggleSound: () =>
-        set((state) => ({ soundEnabled: !state.soundEnabled })),
+        runOrDeferProfileMutation(() =>
+          set((state) => ({ soundEnabled: !state.soundEnabled })),
+        ),
       setSnapshot: (next) =>
         set((state) => {
           const transitionedToGameOver =
             state.snapshot.status === "playing" && next.status === "gameover";
-          const localEntry = next.leaderboard.find((e) => e.isLocalPlayer);
-          const didWin =
-            next.playerRank === 1 && (localEntry?.isAlive ?? false);
+          const didWin = didLocalPlayerWin(next);
 
           const matchXp = transitionedToGameOver
             ? next.playerKills * XP_PER_KILL +
@@ -185,7 +237,17 @@ export const useGameStore = create<GameStoreState>()(
     {
       name: "turf-war-player",
       version: 4,
-      storage: createJSONStorage(() => appStorage),
+      storage: createJSONStorage(() => guardedStorage),
+      onRehydrateStorage: () => (_state, error) => {
+        if (error) {
+          console.warn("[gameStore] Failed to hydrate profile:", error);
+        }
+        hasHydrated = true;
+        const queued = pendingProfileMutations.splice(0);
+        for (let i = 0; i < queued.length; i += 1) {
+          queued[i]();
+        }
+      },
       migrate: (persistedState) => {
         const state = (persistedState ?? {}) as Partial<GameStoreState>;
         const unlocked =

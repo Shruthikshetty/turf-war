@@ -17,10 +17,11 @@ export {
 } from "./config";
 export {
   getArenaBoundaryRadiusAt,
+  getArenaMaskExtent,
   getArenaOutlinePoints,
   getArenaRadiusAtAngle,
   isInsideArena,
 } from "./arenaShape";
 export { TerritoryMask, segmentsIntersect } from "./territory";
-export { GameEngine } from "./engine";
+export { GameEngine, didLocalPlayerWin } from "./engine";
 export type { HumanPlayerSpec, RemotePlayerSnapshot } from "./engine";

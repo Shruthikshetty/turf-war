@@ -98,14 +98,8 @@ export function Minimap({
             continue;
           }
 
-          const mx = Math.min(
-            maskSize - 1,
-            Math.max(0, Math.floor((wx / (arenaRadius * 2) + 0.5) * maskSize)),
-          );
-          const my = Math.min(
-            maskSize - 1,
-            Math.max(0, Math.floor((wy / (arenaRadius * 2) + 0.5) * maskSize)),
-          );
+          const mx = mask.worldToMaskX(wx);
+          const my = mask.worldToMaskY(wy);
           const ownerId = mask.owners[my * maskSize + mx];
           if (ownerId === 0) {
             continue;

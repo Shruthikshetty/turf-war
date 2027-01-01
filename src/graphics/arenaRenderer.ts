@@ -1,5 +1,9 @@
 import { getMapById, DEFAULT_MAP_ID, type ArenaMapTheme } from "@/constants";
-import { getArenaOutlinePoints, TerritoryMask } from "@/core";
+import {
+  getArenaMaskExtent,
+  getArenaOutlinePoints,
+  TerritoryMask,
+} from "@/core";
 import type { OwnerId, Vec2 } from "@/types";
 import { Asset } from "expo-asset";
 import { Platform, Image as RNImage } from "react-native";
@@ -279,7 +283,8 @@ export function createArenaRenderer(
   floorGeo.rotateX(-Math.PI / 2);
   const posAttr = floorGeo.getAttribute("position");
   const uvAttr = floorGeo.getAttribute("uv");
-  const diameter = arenaRadius * 2;
+  const maskExtent = getArenaMaskExtent(arenaRadius, shape, arenaSeed);
+  const diameter = maskExtent * 2;
   for (let i = 0; i < posAttr.count; i += 1) {
     const wx = posAttr.getX(i);
     const wz = posAttr.getZ(i);
