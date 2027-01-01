@@ -31,7 +31,12 @@ export default function GameScreen() {
   const [engine] = useState<GameEngine>(() => {
     if (isMultiplayer && multiplayerSession.players.length > 0) {
       return new GameEngine(
-        { botCount: 0 },
+        {
+          arenaRadius: multiplayerSession.currentArenaRadius,
+          arenaShape: multiplayerSession.currentArenaShape,
+          arenaSeed: multiplayerSession.currentArenaSeed,
+          botCount: 0,
+        },
         { name: playerName, color: playerColor },
         {
           humanPlayers: multiplayerSession.players.map((p) => ({
@@ -210,7 +215,9 @@ export default function GameScreen() {
         engineRef={engineRef as React.MutableRefObject<GameEngine>}
         resetSignal={resetSignal}
         selectedCharacterId={selectedCharacterId}
-        selectedMapId={selectedMapId}
+        selectedMapId={
+          isMultiplayer ? multiplayerSession.currentMapId : selectedMapId
+        }
         isRemoteClient={isClient}
         onHostTick={isHost ? handleHostTick : undefined}
         onAngleChange={handleAngleChange}

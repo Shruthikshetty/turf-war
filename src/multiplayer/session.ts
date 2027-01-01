@@ -1,5 +1,6 @@
+import { DEFAULT_MAP_ID, getMapById, type MapId } from "@/constants";
 import { DEFAULT_GAME_CONFIG, PLAYER_PALETTES } from "@/core";
-import type { GameStatus, OwnerId, Vec2 } from "@/types";
+import type { ArenaShape, GameStatus, OwnerId, Vec2 } from "@/types";
 import {
   DEFAULT_UDP_PORT,
   MAX_LOCAL_PLAYERS,
@@ -16,6 +17,9 @@ export type MultiplayerRole = "none" | "host" | "client";
 export interface MatchStartPayload {
   players: NetworkPlayerInfo[];
   arenaRadius: number;
+  arenaShape?: ArenaShape;
+  arenaSeed?: number;
+  mapId?: MapId;
   maskSize: number;
   matchDurationSec: number;
   startedAtMs: number;
@@ -56,6 +60,10 @@ export class MultiplayerSession {
   public localPlayerId: OwnerId = 1;
   public players: NetworkPlayerInfo[] = [];
   public hostPort = DEFAULT_UDP_PORT;
+  public currentMapId: MapId = DEFAULT_MAP_ID;
+  public currentArenaShape: ArenaShape = "circle";
+  public currentArenaRadius: number = DEFAULT_GAME_CONFIG.arenaRadius;
+  public currentArenaSeed = 1;
 
   private hostTransport: HostTransport | null = null;
   private clientTransport: ClientTransport | null = null;
@@ -263,7 +271,7 @@ export class MultiplayerSession {
     });
   }
 
-  public startMatch(): void {
+  public startMatch(options: { mapId?: MapId } = {}): void {
     if (this.role !== "host" || !this.hostTransport) {
       return;
     }
@@ -292,9 +300,19 @@ export class MultiplayerSession {
     this.lastAcceptedInputSeq.clear();
     this.pendingCaptures = [];
 
+    const selectedMap = getMapById(options.mapId ?? DEFAULT_MAP_ID);
+    const arenaSeed = Math.floor(Math.random() * 100000) + 1;
+    this.currentMapId = selectedMap.id;
+    this.currentArenaShape = selectedMap.shape;
+    this.currentArenaRadius = selectedMap.arenaRadius;
+    this.currentArenaSeed = arenaSeed;
+
     const payload: MatchStartPayload = {
       players: [...matchPlayers],
-      arenaRadius: DEFAULT_GAME_CONFIG.arenaRadius,
+      arenaRadius: selectedMap.arenaRadius,
+      arenaShape: selectedMap.shape,
+      arenaSeed,
+      mapId: selectedMap.id,
       maskSize: DEFAULT_GAME_CONFIG.maskSize,
       matchDurationSec: DEFAULT_GAME_CONFIG.matchDurationSec,
       startedAtMs: Date.now(),
@@ -610,6 +628,10 @@ export class MultiplayerSession {
         this.localPlayerId = self.id;
       }
       this.matchActive = true;
+      this.currentMapId = msg.mapId ?? DEFAULT_MAP_ID;
+      this.currentArenaShape = msg.arenaShape ?? getMapById(this.currentMapId).shape;
+      this.currentArenaRadius = msg.arenaRadius;
+      this.currentArenaSeed = msg.arenaSeed ?? 1;
       this.lastAcceptedStateTick = -1;
       this.pendingCaptures = [];
       this.emitLobby();
@@ -617,6 +639,9 @@ export class MultiplayerSession {
         cb({
           players: msg.players,
           arenaRadius: msg.arenaRadius,
+          arenaShape: msg.arenaShape,
+          arenaSeed: msg.arenaSeed,
+          mapId: msg.mapId,
           maskSize: msg.maskSize,
           matchDurationSec: msg.matchDurationSec,
           startedAtMs: msg.startedAtMs,

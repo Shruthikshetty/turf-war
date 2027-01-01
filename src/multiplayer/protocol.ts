@@ -1,4 +1,5 @@
-import type { GameStatus, OwnerId, Vec2 } from "@/types";
+import type { ArenaShape, GameStatus, OwnerId, Vec2 } from "@/types";
+import type { MapId } from "@/constants";
 
 export const DEFAULT_UDP_PORT = 41234;
 export const MAX_LOCAL_PLAYERS = 4;
@@ -80,6 +81,9 @@ export type NetMessage =
       seq?: number;
       players: NetworkPlayerInfo[];
       arenaRadius: number;
+      arenaShape?: ArenaShape;
+      arenaSeed?: number;
+      mapId?: MapId;
       maskSize: number;
       matchDurationSec: number;
       startedAtMs: number;

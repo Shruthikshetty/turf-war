@@ -1,6 +1,7 @@
 /**
  * Single registry for all shared components
  */
+export { ArenaShapePreview } from "./ArenaShapePreview/ArenaShapePreview";
 export { CharacterAvatar } from "./CharacterAvatar/CharacterAvatar";
 export { GameCanvas } from "./GameCanvas/GameCanvas";
 export { GameModeSection } from "./GameModeSection/GameModeSection";

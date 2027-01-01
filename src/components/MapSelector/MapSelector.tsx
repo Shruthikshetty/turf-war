@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { ArenaShapePreview } from "@/components/ArenaShapePreview/ArenaShapePreview";
 import { ARENA_MAPS, type MapId } from "@/constants";
 import { styles } from "./MapSelector.style";
 
@@ -52,28 +53,13 @@ export function MapSelector({
                 isUnlocked && pressed && styles.cardPressed,
               ]}
             >
-              <View
-                style={[
-                  styles.previewDisc,
-                  {
-                    backgroundColor: map.floorEdge,
-                    borderColor: map.accentColor,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.previewInner,
-                    { backgroundColor: map.floorCenter },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.previewRing,
-                      { borderColor: map.ringColor },
-                    ]}
-                  />
-                </View>
+              <View style={styles.previewWrap}>
+                <ArenaShapePreview
+                  shape={map.shape}
+                  fillColor={map.floorCenter}
+                  borderColor={map.accentColor}
+                  size={40}
+                />
                 {!isUnlocked ? (
                   <View style={styles.lockOverlay}>
                     <Text style={styles.lockIcon}>🔒</Text>

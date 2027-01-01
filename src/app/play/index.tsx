@@ -1,7 +1,7 @@
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
-import { TactileButton } from "@/components";
+import { ArenaShapePreview, TactileButton } from "@/components";
 import { ARENA_MAPS, getMapById } from "@/constants";
 import { DEFAULT_GAME_CONFIG } from "@/core";
 import { useSafeBack } from "@/hooks";
@@ -98,14 +98,6 @@ export default function PlaySetupScreen() {
               {ARENA_MAPS.map((map) => {
                 const isUnlocked = playerLevel >= map.unlockLevel;
                 const isSelected = isUnlocked && map.id === selectedMapId;
-                const isIsland = map.shape === "island";
-                const isClover = map.shape === "clover";
-                const isPeanut = map.shape === "peanut";
-                const isStarfish = map.shape === "starfish";
-                const isWaves = map.shape === "waves";
-                const previewW = isPeanut ? 48 : 42;
-                const previewH = isPeanut ? 30 : 42;
-                const baseR = isWaves ? 16 : 21;
 
                 return (
                   <Pressable
@@ -128,69 +120,12 @@ export default function PlaySetupScreen() {
                     ]}
                   >
                     <View style={styles.previewBox}>
-                      <View
-                        style={[
-                          styles.previewDisc,
-                          {
-                            width: previewW,
-                            height: previewH,
-                            borderRadius: baseR,
-                            borderTopLeftRadius: isIsland
-                              ? 26
-                              : isClover
-                                ? 24
-                                : isStarfish
-                                  ? 10
-                                  : baseR,
-                            borderBottomRightRadius: isIsland
-                              ? 28
-                              : isClover
-                                ? 12
-                                : isStarfish
-                                  ? 24
-                                  : baseR,
-                            borderTopRightRadius: isIsland
-                              ? 12
-                              : isClover
-                                ? 24
-                                : isStarfish
-                                  ? 24
-                                  : baseR,
-                            borderBottomLeftRadius: isIsland
-                              ? 16
-                              : isClover
-                                ? 22
-                                : isStarfish
-                                  ? 10
-                                  : baseR,
-                            backgroundColor: map.floorEdge,
-                            borderColor: map.accentColor,
-                            transform: isWaves
-                              ? [{ rotate: "18deg" }]
-                              : undefined,
-                          },
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.previewInner,
-                            {
-                              backgroundColor: map.floorCenter,
-                              borderRadius: Math.max(6, baseR - 5),
-                            },
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.previewRing,
-                              {
-                                borderColor: map.ringColor,
-                                borderRadius: Math.max(4, baseR - 9),
-                              },
-                            ]}
-                          />
-                        </View>
-                      </View>
+                      <ArenaShapePreview
+                        shape={map.shape}
+                        fillColor={map.floorCenter}
+                        borderColor={map.accentColor}
+                        size={48}
+                      />
                     </View>
 
                     <View style={styles.mapInfo}>
