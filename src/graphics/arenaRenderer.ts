@@ -41,8 +41,10 @@ const FLOOR_FRAGMENT_SHADER = `
   uniform sampler2D uMask;
   uniform sampler2D uTexBlue;
   uniform sampler2D uTexRed;
+  uniform sampler2D uFloorTex;
   uniform float uHasTexBlue;
   uniform float uHasTexRed;
+  uniform float uHasFloorTex;
   uniform vec3 uColor1;
   uniform vec3 uColor2;
   uniform vec3 uColor3;
@@ -66,6 +68,12 @@ const FLOOR_FRAGMENT_SHADER = `
     float ringDist = abs(mod(dist, 7.0) - 3.5);
     float ring = 1.0 - smoothstep(0.03, 0.11, ringDist);
     vec3 floorColor = mix(neutralBase, uRingColor, ring * 0.55);
+
+    if (uHasFloorTex > 0.5) {
+      vec2 floorUv = fract(vWorldXZ * 0.085);
+      vec3 floorSample = texture2D(uFloorTex, floorUv).rgb;
+      floorColor = mix(floorColor, floorSample * 0.92 + uFloorCenter * 0.18, 0.62);
+    }
 
     vec3 finalColor = floorColor;
 
@@ -241,6 +249,7 @@ export function createArenaRenderer(
 
   let bluePatternTex: THREE.Texture | null = null;
   let redPatternTex: THREE.Texture | null = null;
+  let floorPatternTex: THREE.Texture | null = null;
 
   // Scratch buffers for fast separable blur of up to 4 mutually-exclusive owners
   // stored in RGBA channels (R=owner 1, G=owner 2, B=owner 3, A=owner 4).
@@ -285,8 +294,10 @@ export function createArenaRenderer(
       uMask: { value: texture },
       uTexBlue: { value: fallbackTex },
       uTexRed: { value: fallbackTex },
+      uFloorTex: { value: fallbackTex },
       uHasTexBlue: { value: 0 },
       uHasTexRed: { value: 0 },
+      uHasFloorTex: { value: 0 },
       uColor1: { value: new THREE.Color("#38BDF8") },
       uColor2: { value: new THREE.Color("#F43F5E") },
       uColor3: { value: new THREE.Color("#34D399") },
@@ -402,6 +413,14 @@ export function createArenaRenderer(
     floorMat.uniforms.uTexRed.value = tex;
     floorMat.uniforms.uHasTexRed.value = 1;
   });
+
+  if (mapTheme.floorTexture !== undefined) {
+    void loadPatternTexture(mapTheme.floorTexture, (tex) => {
+      floorPatternTex = tex;
+      floorMat.uniforms.uFloorTex.value = tex;
+      floorMat.uniforms.uHasFloorTex.value = 1;
+    });
+  }
 
   let baseGeo: THREE.BufferGeometry;
   let rimGeo: THREE.BufferGeometry;
@@ -687,6 +706,7 @@ export function createArenaRenderer(
       fallbackTex.dispose();
       bluePatternTex?.dispose();
       redPatternTex?.dispose();
+      floorPatternTex?.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       baseGeo.dispose();

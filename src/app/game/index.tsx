@@ -1,4 +1,5 @@
 import {
+  CountdownOverlay,
   GameCallouts,
   GameCanvas,
   GameOverModal,
@@ -6,8 +7,8 @@ import {
   Minimap,
   type CalloutItem,
 } from "@/components";
-import { getMapById } from "@/constants";
-import { COINS_PER_KILL, GameEngine } from "@/core";
+import { getMapById, getModifierById, getPowerUpDef } from "@/constants";
+import { DEFAULT_GAME_CONFIG, GameEngine } from "@/core";
 import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { getLevelFromXp, useGameStore } from "@/store";
@@ -18,6 +19,7 @@ import {
   hapticDeath,
   hapticGameOver,
   hapticKill,
+  hapticTap,
   hapticVictory,
   playSfx,
   preloadSfx,
@@ -33,6 +35,7 @@ export default function GameScreen() {
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const selectedMapId = useGameStore((s) => s.selectedMapId);
+  const selectedModifierId = useGameStore((s) => s.selectedModifierId);
   const matchSize = useGameStore((s) => s.matchSize);
   const xp = useGameStore((s) => s.xp);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
@@ -42,6 +45,7 @@ export default function GameScreen() {
   const setSnapshot = useGameStore((s) => s.setSnapshot);
   const soundEnabledRef = useRef(soundEnabled);
   const lastTickSecondRef = useRef(-1);
+  const lastCountdownSecRef = useRef(-1);
   const prevStatusRef = useRef(snapshot.status);
 
   useEffect(() => {
@@ -83,12 +87,21 @@ export default function GameScreen() {
       );
     }
     const selectedMap = getMapById(selectedMapId);
+    const modifier = getModifierById(selectedModifierId);
     const arenaSeed = Math.floor(Math.random() * 100000) + 1;
     return new GameEngine(
       {
-        arenaRadius: selectedMap.arenaRadius,
+        arenaRadius: Math.round(
+          selectedMap.arenaRadius * modifier.arenaRadiusMultiplier,
+        ),
         arenaShape: selectedMap.shape,
         arenaSeed,
+        moveSpeed: DEFAULT_GAME_CONFIG.moveSpeed * modifier.speedMultiplier,
+        matchDurationSec:
+          modifier.matchDurationSec ?? DEFAULT_GAME_CONFIG.matchDurationSec,
+        modifier: modifier.id,
+        suddenDeath: modifier.suddenDeath,
+        countdownSec: 3,
         botCount: matchSize === 4 ? 3 : 1,
         botDifficultyLevel: getLevelFromXp(xp),
       },
@@ -224,14 +237,32 @@ export default function GameScreen() {
     (next: GameSnapshot) => {
       const soundOn = soundEnabledRef.current;
 
+      // Pre-match 3-2-1-GO! audio & haptics
+      if (next.status === "playing") {
+        if (
+          next.countdownSec > 0 &&
+          next.countdownSec !== lastCountdownSecRef.current
+        ) {
+          lastCountdownSecRef.current = next.countdownSec;
+          hapticTap();
+          playSfx("tick", soundOn);
+        } else if (next.countdownSec === 0 && lastCountdownSecRef.current > 0) {
+          lastCountdownSecRef.current = 0;
+          hapticCapture();
+          playSfx("countdown_go", soundOn);
+        }
+      }
+
       if (
         next.status === "playing" &&
+        next.countdownSec === 0 &&
         next.timeRemainingSec <= 10 &&
         next.timeRemainingSec > 0 &&
         next.timeRemainingSec !== lastTickSecondRef.current
       ) {
         lastTickSecondRef.current = next.timeRemainingSec;
-        playSfx("tick", soundOn);
+        hapticTap();
+        playSfx("warning_tick", soundOn);
       }
 
       if (
@@ -259,10 +290,39 @@ export default function GameScreen() {
   const handleGameEvent = useCallback((event: GameEvent) => {
     const soundOn = soundEnabledRef.current;
 
+    if (event.type === "powerup_pickup") {
+      if (event.isLocal) {
+        const def = getPowerUpDef(event.powerUpType);
+        hapticCapture();
+        playSfx(def.sfx, soundOn);
+        calloutIdRef.current += 1;
+        setCallout({
+          id: calloutIdRef.current,
+          label: def.label,
+          tone: event.powerUpType === "double" ? "gold" : "cyan",
+        });
+      }
+      return;
+    }
+
+    if (event.type === "shield_break") {
+      if (event.isLocal) {
+        hapticCapture();
+        playSfx("shield", soundOn);
+        calloutIdRef.current += 1;
+        setCallout({
+          id: calloutIdRef.current,
+          label: "SHIELD SAVED YOU!",
+          tone: "cyan",
+        });
+      }
+      return;
+    }
+
     if (event.type === "elimination") {
       if (event.killerIsLocal) {
         hapticKill();
-        playSfx("kill", soundOn);
+        playSfx(event.killStreak >= 2 ? "combo" : "kill", soundOn);
         calloutIdRef.current += 1;
         const label =
           event.killStreak >= 4
@@ -275,7 +335,7 @@ export default function GameScreen() {
         setCallout({
           id: calloutIdRef.current,
           label,
-          sublabel: `+${COINS_PER_KILL} 🪙`,
+          sublabel: `+${event.coinsAwarded} 🪙`,
           tone: "gold",
         });
       } else if (event.victimIsLocal) {
@@ -293,15 +353,21 @@ export default function GameScreen() {
 
     if (event.type === "capture" && event.isLocal) {
       hapticCapture();
-      playSfx("capture", soundOn);
+      playSfx(event.bonusCoins > 0 ? "combo" : "capture", soundOn);
       if (event.percentGained >= 8) {
         calloutIdRef.current += 1;
         setCallout({
           id: calloutIdRef.current,
-          label:
-            event.percentGained >= 15 ? "MASSIVE CAPTURE!" : "HUGE CAPTURE!",
-          sublabel: `+${event.percentGained.toFixed(1)}% TURF`,
-          tone: "cyan",
+          label: event.isDouble
+            ? "2X HUGE CAPTURE!"
+            : event.percentGained >= 15
+              ? "MASSIVE CAPTURE!"
+              : "HUGE CAPTURE!",
+          sublabel:
+            event.bonusCoins > 0
+              ? `+${event.percentGained.toFixed(1)}% • +${event.bonusCoins} 🪙`
+              : `+${event.percentGained.toFixed(1)}% TURF`,
+          tone: event.isDouble ? "gold" : "cyan",
         });
       }
     }
@@ -314,6 +380,7 @@ export default function GameScreen() {
     }
     engine.reset();
     lastTickSecondRef.current = -1;
+    lastCountdownSecRef.current = -1;
     setCallout(null);
     setResetSignal((prev) => prev + 1);
     setSnapshot(engine.getSnapshot());
@@ -349,6 +416,11 @@ export default function GameScreen() {
       />
 
       <GameCallouts callout={callout} />
+
+      <CountdownOverlay
+        countdownSec={snapshot.countdownSec}
+        isPlaying={snapshot.status === "playing"}
+      />
 
       <Minimap
         engineRef={engineRef as React.MutableRefObject<GameEngine>}

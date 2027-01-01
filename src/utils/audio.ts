@@ -10,6 +10,13 @@ import deathSfx from "../../assets/sfx/death.wav";
 import tickSfx from "../../assets/sfx/tick.wav";
 import victorySfx from "../../assets/sfx/victory.wav";
 import defeatSfx from "../../assets/sfx/defeat.wav";
+import powerupSfx from "../../assets/sfx/powerup.wav";
+import freezeSfx from "../../assets/sfx/freeze.wav";
+import shieldSfx from "../../assets/sfx/shield.wav";
+import speedSfx from "../../assets/sfx/speed.wav";
+import countdownGoSfx from "../../assets/sfx/countdown_go.wav";
+import comboSfx from "../../assets/sfx/combo.wav";
+import warningTickSfx from "../../assets/sfx/warning_tick.wav";
 import lobbyMusic from "../../assets/music/lobby.mp3";
 import gameplayMusic from "../../assets/music/gameplay.mp3";
 
@@ -21,7 +28,14 @@ export type SfxName =
   | "death"
   | "tick"
   | "victory"
-  | "defeat";
+  | "defeat"
+  | "powerup"
+  | "freeze"
+  | "shield"
+  | "speed"
+  | "countdown_go"
+  | "combo"
+  | "warning_tick";
 
 const SFX_SOURCES: Record<SfxName, number> = {
   capture: captureSfx,
@@ -30,6 +44,13 @@ const SFX_SOURCES: Record<SfxName, number> = {
   tick: tickSfx,
   victory: victorySfx,
   defeat: defeatSfx,
+  powerup: powerupSfx,
+  freeze: freezeSfx,
+  shield: shieldSfx,
+  speed: speedSfx,
+  countdown_go: countdownGoSfx,
+  combo: comboSfx,
+  warning_tick: warningTickSfx,
 };
 
 export type MusicTrack = "lobby" | "gameplay";

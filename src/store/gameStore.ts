@@ -3,8 +3,10 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import {
   DEFAULT_CHARACTER_ID,
   DEFAULT_MAP_ID,
+  DEFAULT_MODIFIER_ID,
   getCharacterById,
   getMapById,
+  getModifierById,
   type CharacterId,
   type MapId,
 } from "@/constants";
@@ -20,7 +22,7 @@ import {
   XP_PER_LEVEL,
   XP_PER_WIN,
 } from "@/core";
-import type { GameSnapshot, MatchSize } from "@/types";
+import type { GameSnapshot, MatchModifierId, MatchSize } from "@/types";
 import { appStorage } from "./storage";
 
 export function getLevelFromXp(xp: number): number {
@@ -29,11 +31,14 @@ export function getLevelFromXp(xp: number): number {
 
 const INITIAL_SNAPSHOT: GameSnapshot = {
   status: "idle",
+  countdownSec: 0,
   timeRemainingSec: 180,
   playerPercentage: 0,
   playerKills: 0,
   playerRank: 1,
   respawnInSec: 0,
+  bonusCoins: 0,
+  activePowerUps: [],
   leaderboard: [],
 };
 
@@ -43,6 +48,7 @@ interface GameStoreState {
   selectedCharacterId: CharacterId;
   unlockedCharacterIds: CharacterId[];
   selectedMapId: MapId;
+  selectedModifierId: MatchModifierId;
   matchSize: MatchSize;
   bestPercentage: number;
   coins: number;
@@ -54,6 +60,7 @@ interface GameStoreState {
   setPlayerColor: (color: string) => void;
   setSelectedCharacterId: (id: CharacterId) => void;
   setSelectedMapId: (id: MapId) => void;
+  setSelectedModifierId: (id: MatchModifierId) => void;
   setMatchSize: (size: MatchSize) => void;
   unlockCharacter: (id: CharacterId) => boolean;
   toggleSound: () => void;
@@ -75,6 +82,7 @@ export const useGameStore = create<GameStoreState>()(
       selectedCharacterId: DEFAULT_CHARACTER_ID,
       unlockedCharacterIds: [DEFAULT_CHARACTER_ID],
       selectedMapId: DEFAULT_MAP_ID,
+      selectedModifierId: DEFAULT_MODIFIER_ID,
       matchSize: 4,
       bestPercentage: 0,
       coins: 0,
@@ -97,6 +105,8 @@ export const useGameStore = create<GameStoreState>()(
           const map = getMapById(selectedMapId);
           return level >= map.unlockLevel ? { selectedMapId } : state;
         }),
+      setSelectedModifierId: (selectedModifierId) =>
+        set({ selectedModifierId: getModifierById(selectedModifierId).id }),
       setMatchSize: (matchSize) => set({ matchSize }),
       unlockCharacter: (id) => {
         const state = get();
@@ -148,6 +158,7 @@ export const useGameStore = create<GameStoreState>()(
 
           const matchReward = transitionedToGameOver
             ? next.playerKills * COINS_PER_KILL +
+              next.bonusCoins +
               (didWin ? COINS_PER_WIN : 0) +
               milestoneCoins
             : 0;
@@ -206,6 +217,7 @@ export const useGameStore = create<GameStoreState>()(
         selectedCharacterId: state.selectedCharacterId,
         unlockedCharacterIds: state.unlockedCharacterIds,
         selectedMapId: state.selectedMapId,
+        selectedModifierId: state.selectedModifierId,
         matchSize: state.matchSize,
         bestPercentage: state.bestPercentage,
         coins: state.coins,

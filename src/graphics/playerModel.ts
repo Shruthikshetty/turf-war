@@ -24,6 +24,8 @@ export interface PlayerModelHandle {
     instant?: boolean
   ) => void;
   setColor: (hex: string) => void;
+  setAura: (hex: string | null) => void;
+  setFrozen: (frozen: boolean) => void;
   triggerPop: (strength?: number) => void;
   dispose: () => void;
 }
@@ -106,6 +108,33 @@ export function createPlayerModel(
   if (showFallback) {
     root.add(fallback.group);
   }
+
+  // Ground aura ring for active power-ups / frozen feedback
+  const auraGeo = new THREE.RingGeometry(0.66, 0.92, 28);
+  auraGeo.rotateX(-Math.PI / 2);
+  const auraMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+  });
+  const auraRing = new THREE.Mesh(auraGeo, auraMat);
+  auraRing.position.y = 0.08;
+  auraRing.visible = false;
+  root.add(auraRing);
+
+  // Subtle ice tint cube when frozen
+  const iceGeo = new THREE.BoxGeometry(1.18, 1.18, 1.18);
+  const iceMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
+  const iceCube = new THREE.Mesh(iceGeo, iceMat);
+  iceCube.position.y = 0.58;
+  iceCube.visible = false;
+  root.add(iceCube);
 
   let disposed = false;
   let glbScene: THREE.Object3D | null = null;
@@ -418,6 +447,17 @@ export function createPlayerModel(
         tintedBodyMaterials[i].color.set(hex);
       }
     },
+    setAura: (hex: string | null) => {
+      if (!hex) {
+        auraRing.visible = false;
+        return;
+      }
+      auraRing.visible = true;
+      auraMat.color.set(hex);
+    },
+    setFrozen: (frozen: boolean) => {
+      iceCube.visible = frozen;
+    },
     triggerPop: (strength = 0.28) => {
       popStrength = Math.max(0.1, Math.min(0.6, strength));
       popTime = POP_DURATION;
@@ -425,6 +465,10 @@ export function createPlayerModel(
     dispose: () => {
       disposed = true;
       fallback.dispose();
+      auraGeo.dispose();
+      auraMat.dispose();
+      iceGeo.dispose();
+      iceMat.dispose();
       loadedTexture?.dispose();
       loadedTexture = null;
       if (glbScene) {

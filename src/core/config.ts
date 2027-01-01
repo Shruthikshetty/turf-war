@@ -7,6 +7,11 @@ import type {
 
 export const COINS_PER_KILL = 10;
 export const COINS_PER_WIN = 50;
+export const HUGE_CAPTURE_PCT = 8;
+export const MASSIVE_CAPTURE_PCT = 15;
+export const HUGE_CAPTURE_BONUS_COINS = 15;
+export const MASSIVE_CAPTURE_BONUS_COINS = 30;
+export const STREAK_WINDOW_SEC = 10;
 export const XP_PER_LEVEL = 200;
 export const XP_PER_KILL = 25;
 export const XP_PER_WIN = 100;
@@ -15,6 +20,20 @@ export const XP_PER_CAPTURE_PCT = 2;
 export const LEVEL_MILESTONE_INTERVAL = 5;
 export const LEVEL_MILESTONE_COIN_BONUS = 100;
 export const RESPAWN_DELAY_SEC = 10;
+
+// In-match power-up tuning
+export const POWERUP_MAX_ACTIVE = 2;
+export const POWERUP_FIRST_SPAWN_SEC = 4;
+export const POWERUP_SPAWN_INTERVAL_SEC = 8.5;
+export const POWERUP_LIFETIME_SEC = 18;
+export const POWERUP_PICKUP_RADIUS = 1.45;
+export const POWERUP_SPEED_MULT = 1.5;
+export const POWERUP_DURATIONS = {
+  speed: 6.0,
+  shield: 6.5,
+  freeze: 4.5,
+  double: 7.0,
+} as const;
 
 // Movement & rim-boost tuning
 export const PLAYER_MOVE_SPEED = 7.0; // Base player/bot movement speed

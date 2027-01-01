@@ -16,6 +16,7 @@ import {
   createFxManager,
   createGameScene,
   createPlayerModel,
+  createPowerUpRenderer,
   type PlayerModelHandle,
 } from "@/graphics";
 import type { GameEvent, GameSnapshot, OwnerId } from "@/types";
@@ -158,6 +159,7 @@ export function GameCanvas({
         engine.config.arenaSeed ?? 1
       );
       const fxManager = createFxManager();
+      const powerUpRenderer = createPowerUpRenderer();
       const localPlayer = engine.getLocalPlayer();
       const playerModels = new Map<OwnerId, PlayerModelHandle>();
       const localChar = getCharacterById(selectedCharacterId);
@@ -172,6 +174,7 @@ export function GameCanvas({
       }
 
       sceneCtx.scene.add(arenaRenderer.group);
+      sceneCtx.scene.add(powerUpRenderer.group);
       sceneCtx.scene.add(fxManager.group);
 
       const ownerColors = new Map<
@@ -208,6 +211,7 @@ export function GameCanvas({
 
       cleanupRef.current = () => {
         fxManager.dispose();
+        powerUpRenderer.dispose();
         arenaRenderer.dispose();
         playerModels.forEach((m) => m.dispose());
         playerModels.clear();
@@ -277,10 +281,32 @@ export function GameCanvas({
           } else if (ev.type === "respawn") {
             fxManager.spawnRespawnPulse(ev.position.x, ev.position.y, ev.color);
             playerModels.get(ev.playerId)?.triggerPop(0.38);
+          } else if (ev.type === "powerup_pickup") {
+            fxManager.spawnCaptureBurst(
+              ev.position.x,
+              ev.position.y,
+              ev.color,
+              1.1
+            );
+            playerModels.get(ev.playerId)?.triggerPop(0.36);
+            if (ev.isLocal) {
+              cameraRig.shake(0.24, 0.16);
+            }
+          } else if (ev.type === "shield_break") {
+            fxManager.spawnRespawnPulse(
+              ev.position.x,
+              ev.position.y,
+              "#60A5FA"
+            );
+            if (ev.isLocal) {
+              cameraRig.shake(0.35, 0.2);
+            }
           }
           onGameEventRef.current?.(ev);
         }
 
+        const timeSec = now * 0.001;
+        powerUpRenderer.sync(engine.pickups, timeSec);
         fxManager.update(dtSec);
 
         if (engine.gridDirty) {
@@ -293,13 +319,21 @@ export function GameCanvas({
           onSnapshot(engine.getSnapshot());
         }
 
-        const timeSec = now * 0.001;
         for (let i = 0; i < engine.players.length; i += 1) {
           const p = engine.players[i];
           const model = playerModels.get(p.id);
           if (model) {
             model.group.visible = p.isAlive;
             model.setColor(p.color);
+            const auraHex = engine.hasActiveEffect(p.id, "shield")
+              ? "#60A5FA"
+              : engine.hasActiveEffect(p.id, "double")
+                ? "#FACC15"
+                : engine.hasActiveEffect(p.id, "speed")
+                  ? "#38BDF8"
+                  : null;
+            model.setAura(auraHex);
+            model.setFrozen(engine.isPlayerFrozen(p.id));
             model.setPoseAngle(p.position.x, p.position.y, p.angle, timeSec);
           }
 

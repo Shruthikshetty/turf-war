@@ -3,6 +3,7 @@
  */
 export { ArenaShapePreview } from "./ArenaShapePreview/ArenaShapePreview";
 export { CharacterAvatar } from "./CharacterAvatar/CharacterAvatar";
+export { CountdownOverlay } from "./CountdownOverlay/CountdownOverlay";
 export { GameCallouts } from "./GameCallouts/GameCallouts";
 export type { CalloutItem, CalloutTone } from "./GameCallouts/GameCallouts";
 export { GameCanvas } from "./GameCanvas/GameCanvas";

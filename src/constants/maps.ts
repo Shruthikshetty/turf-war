@@ -1,4 +1,8 @@
 import type { ArenaShape } from "@/types";
+import floorNeonAsset from "../../assets/textures/floor-neon.jpg";
+import floorCyberAsset from "../../assets/textures/floor-cyber.jpg";
+import floorIceAsset from "../../assets/textures/floor-ice.jpg";
+import floorLavaAsset from "../../assets/textures/floor-lava.jpg";
 
 export type MapId =
   | "nebula"
@@ -15,6 +19,7 @@ export interface ArenaMapTheme {
   rimColor: string;
   accentColor: string;
   shape: ArenaShape;
+  floorTexture?: number;
 }
 
 export interface ArenaMapDefinition extends ArenaMapTheme {
@@ -42,6 +47,7 @@ export const ARENA_MAPS: readonly ArenaMapDefinition[] = [
     floorEdge: "#1D1837",
     ringColor: "#3B3468",
     rimColor: "#141026",
+    floorTexture: floorNeonAsset,
   },
   {
     id: "island",
@@ -70,6 +76,7 @@ export const ARENA_MAPS: readonly ArenaMapDefinition[] = [
     floorEdge: "#0B1826",
     ringColor: "#1E5F74",
     rimColor: "#071019",
+    floorTexture: floorCyberAsset,
   },
   {
     id: "glacier",
@@ -84,6 +91,7 @@ export const ARENA_MAPS: readonly ArenaMapDefinition[] = [
     floorEdge: "#1B2C3E",
     ringColor: "#5C8FB8",
     rimColor: "#101B28",
+    floorTexture: floorIceAsset,
   },
   {
     id: "magma",
@@ -98,6 +106,7 @@ export const ARENA_MAPS: readonly ArenaMapDefinition[] = [
     floorEdge: "#261213",
     ringColor: "#9A3412",
     rimColor: "#180A0B",
+    floorTexture: floorLavaAsset,
   },
   {
     id: "citadel",

@@ -229,6 +229,45 @@ export const styles = StyleSheet.create({
     fontWeight: "900",
     color: colors.ink,
   },
+  modifierGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: wp(2.2),
+  },
+  modifierCard: {
+    width: "48.5%",
+    paddingVertical: hp(1.0),
+    paddingHorizontal: wp(3),
+    borderRadius: wp(3.5),
+    backgroundColor: colors.surface.main,
+    borderWidth: 1.5,
+    borderColor: colors.border.muted,
+    gap: hp(0.25),
+  },
+  modifierTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  modifierEmoji: {
+    fontSize: rf(16),
+  },
+  modifierBadge: {
+    fontSize: rf(9),
+    fontWeight: "900",
+    letterSpacing: 0.6,
+    color: colors.text.muted,
+  },
+  modifierTitle: {
+    fontSize: rf(13.5),
+    fontWeight: "900",
+    color: colors.text.primary,
+  },
+  modifierDesc: {
+    fontSize: rf(10.5),
+    fontWeight: "600",
+    color: colors.text.muted,
+  },
   footer: {
     alignItems: "center",
   },

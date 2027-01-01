@@ -8,3 +8,5 @@ export { createPlayerModel, createBotModel } from "./playerModel";
 export type { PlayerModelHandle } from "./playerModel";
 export { createFxManager } from "./fxManager";
 export type { FxManager } from "./fxManager";
+export { createPowerUpRenderer } from "./powerupRenderer";
+export type { PowerUpRenderer } from "./powerupRenderer";

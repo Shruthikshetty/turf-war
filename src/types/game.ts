@@ -7,6 +7,24 @@ export type TeamId = 1 | 2;
 
 export type MatchSize = 2 | 4;
 
+export type MatchModifierId = "standard" | "turbo" | "sudden_death" | "giant";
+
+export type PowerUpType = "speed" | "shield" | "freeze" | "double";
+
+export interface PowerUpPickup {
+  id: number;
+  type: PowerUpType;
+  position: Vec2;
+  ageSec: number;
+  lifetimeSec: number;
+}
+
+export interface ActivePowerUp {
+  type: PowerUpType;
+  remainingSec: number;
+  durationSec: number;
+}
+
 export type ArenaShape =
   | "circle"
   | "island"
@@ -117,6 +135,12 @@ export interface GameConfig {
   botDifficultyLevel?: number;
   /** Match duration in seconds before round ends (default 180 = 3 min). */
   matchDurationSec: number;
+  /** Active match modifier (default "standard"). */
+  modifier?: MatchModifierId;
+  /** When true, no respawns are allowed during the match. */
+  suddenDeath?: boolean;
+  /** Enable 3-2-1-GO! pre-match countdown before movement starts. */
+  countdownSec?: number;
   neutralColor: string;
   /** Kept for compatibility with existing configs. */
   gridSize: number;
@@ -128,11 +152,14 @@ export interface GameConfig {
 
 export interface GameSnapshot {
   status: GameStatus;
+  countdownSec: number;
   timeRemainingSec: number;
   playerPercentage: number;
   playerKills: number;
   playerRank: number;
   respawnInSec: number;
+  bonusCoins: number;
+  activePowerUps: ActivePowerUp[];
   leaderboard: LeaderboardEntry[];
 }
 
@@ -145,6 +172,8 @@ export type GameEvent =
       cellsGained: number;
       percentGained: number;
       isLocal: boolean;
+      bonusCoins: number;
+      isDouble: boolean;
     }
   | {
       type: "elimination";
@@ -155,11 +184,26 @@ export type GameEvent =
       killerIsLocal: boolean;
       victimIsLocal: boolean;
       killStreak: number;
+      coinsAwarded: number;
     }
   | {
       type: "respawn";
       playerId: OwnerId;
       position: Vec2;
       color: string;
+      isLocal: boolean;
+    }
+  | {
+      type: "powerup_pickup";
+      playerId: OwnerId;
+      powerUpType: PowerUpType;
+      position: Vec2;
+      color: string;
+      isLocal: boolean;
+    }
+  | {
+      type: "shield_break";
+      playerId: OwnerId;
+      position: Vec2;
       isLocal: boolean;
     };

@@ -3,7 +3,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
 import { ArenaShapePreview } from "@/components/ArenaShapePreview/ArenaShapePreview";
 import { TactileButton } from "@/components/TactileButton/TactileButton";
-import { ARENA_MAPS, getMapById } from "@/constants";
+import {
+  ARENA_MAPS,
+  getMapById,
+  getModifierById,
+  MATCH_MODIFIERS,
+} from "@/constants";
 import { DEFAULT_GAME_CONFIG } from "@/core";
 import { useSafeBack } from "@/hooks";
 import { getLevelFromXp, useGameStore } from "@/store";
@@ -11,14 +16,17 @@ import { styles } from "@/styles/play.style";
 
 export default function PlaySetupScreen() {
   const selectedMapId = useGameStore((s) => s.selectedMapId);
+  const selectedModifierId = useGameStore((s) => s.selectedModifierId);
   const matchSize = useGameStore((s) => s.matchSize);
   const xp = useGameStore((s) => s.xp);
   const playerColor = useGameStore((s) => s.playerColor);
   const setSelectedMapId = useGameStore((s) => s.setSelectedMapId);
+  const setSelectedModifierId = useGameStore((s) => s.setSelectedModifierId);
   const setMatchSize = useGameStore((s) => s.setMatchSize);
 
   const playerLevel = getLevelFromXp(xp);
   const selectedMap = getMapById(selectedMapId);
+  const selectedModifier = getModifierById(selectedModifierId);
   const matchMins = Math.max(
     1,
     Math.round(DEFAULT_GAME_CONFIG.matchDurationSec / 60),
@@ -85,6 +93,50 @@ export default function PlaySetupScreen() {
                 <Text style={styles.modeTitle}>2v2 Teams</Text>
                 <Text style={styles.modeSub}>You + Ally vs 2 Bots</Text>
               </Pressable>
+            </View>
+          </View>
+
+          {/* Match Modifier Selection */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>MODIFIER</Text>
+              <Text style={styles.sectionHint}>Mix up the rules</Text>
+            </View>
+            <View style={styles.modifierGrid}>
+              {MATCH_MODIFIERS.map((mod) => {
+                const isSelected = mod.id === selectedModifierId;
+                return (
+                  <Pressable
+                    key={mod.id}
+                    onPress={() => setSelectedModifierId(mod.id)}
+                    accessibilityLabel={`Select ${mod.name} modifier`}
+                    style={({ pressed }) => [
+                      styles.modifierCard,
+                      isSelected && {
+                        borderColor: mod.accentColor,
+                        backgroundColor: "rgba(56, 189, 248, 0.12)",
+                      },
+                      pressed && styles.cardPressed,
+                    ]}
+                  >
+                    <View style={styles.modifierTopRow}>
+                      <Text style={styles.modifierEmoji}>{mod.emoji}</Text>
+                      <Text
+                        style={[
+                          styles.modifierBadge,
+                          isSelected && { color: mod.accentColor },
+                        ]}
+                      >
+                        {mod.shortLabel}
+                      </Text>
+                    </View>
+                    <Text style={styles.modifierTitle}>{mod.name}</Text>
+                    <Text style={styles.modifierDesc} numberOfLines={1}>
+                      {mod.description}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
 
@@ -177,7 +229,7 @@ export default function PlaySetupScreen() {
         <View style={styles.footer}>
           <TactileButton
             label="▶ START MATCH"
-            badgeLabel={`${selectedMap.name} • ${matchSize === 4 ? "2v2" : "1v1"}`}
+            badgeLabel={`${selectedMap.name} • ${matchSize === 4 ? "2v2" : "1v1"}${selectedModifier.id !== "standard" ? ` • ${selectedModifier.shortLabel}` : ""}`}
             showHighlight
             size="lg"
             onPress={handleStartMatch}

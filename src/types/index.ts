@@ -1,4 +1,5 @@
 export type {
+  ActivePowerUp,
   ArenaShape,
   BotPersonality,
   BotPersonalityConfig,
@@ -10,9 +11,12 @@ export type {
   GameStatus,
   GridPosition,
   LeaderboardEntry,
+  MatchModifierId,
   MatchSize,
   OwnerId,
   PlayerState,
+  PowerUpPickup,
+  PowerUpType,
   TeamId,
   Vec2,
 } from "./game";
