@@ -1,7 +1,7 @@
-import * as THREE from "three";
-import { Asset } from "expo-asset";
 import { TerritoryMask } from "@/core";
 import type { OwnerId, Vec2 } from "@/types";
+import { Asset } from "expo-asset";
+import * as THREE from "three";
 import territoryBlueAsset from "../../assets/textures/territory-blue.jpg";
 import territoryRedAsset from "../../assets/textures/territory-red.jpg";
 
@@ -9,14 +9,14 @@ export interface ArenaRenderer {
   group: THREE.Group;
   syncTexture: (
     mask: TerritoryMask,
-    ownerColors: Map<OwnerId, { territory: string; trail: string }>
+    ownerColors: Map<OwnerId, { territory: string; trail: string }>,
   ) => void;
   updateTrail: (
     trailPoints: Vec2[],
     headPos: Vec2 | null,
     hexColor: string,
     visible: boolean,
-    ownerId?: OwnerId
+    ownerId?: OwnerId,
   ) => void;
   dispose: () => void;
 }
@@ -155,7 +155,10 @@ function createTrailRibbon(parent: THREE.Group): TrailRibbon {
   };
 }
 
-function ensureRibbonCapacity(ribbon: TrailRibbon, requiredVerts: number): void {
+function ensureRibbonCapacity(
+  ribbon: TrailRibbon,
+  requiredVerts: number,
+): void {
   if (requiredVerts <= ribbon.capacity) {
     return;
   }
@@ -184,12 +187,12 @@ function disposeTrailRibbon(ribbon: TrailRibbon): void {
 }
 
 /**
- * Renders the circular Paper.io arena using a smoothed coverage DataTexture +
+ * Renders the circular arena using a smoothed coverage DataTexture +
  * GLSL ShaderMaterial with tiling chevron fill textures for Blue & Red teams.
  */
 export function createArenaRenderer(
   arenaRadius: number,
-  maskSize: number
+  maskSize: number,
 ): ArenaRenderer {
   const group = new THREE.Group();
   let disposed = false;
@@ -199,7 +202,7 @@ export function createArenaRenderer(
     pixelData,
     maskSize,
     maskSize,
-    THREE.RGBAFormat
+    THREE.RGBAFormat,
   );
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearFilter;
@@ -212,7 +215,7 @@ export function createArenaRenderer(
     new Uint8Array([255, 255, 255, 255]),
     1,
     1,
-    THREE.RGBAFormat
+    THREE.RGBAFormat,
   );
   fallbackTex.needsUpdate = true;
 
@@ -257,7 +260,7 @@ export function createArenaRenderer(
 
   const loadPatternTexture = async (
     moduleId: number,
-    onLoaded: (tex: THREE.Texture) => void
+    onLoaded: (tex: THREE.Texture) => void,
   ) => {
     try {
       const asset = Asset.fromModule(moduleId);
@@ -307,7 +310,7 @@ export function createArenaRenderer(
     arenaRadius + 0.65,
     arenaRadius + 1.05,
     0.9,
-    128
+    128,
   );
   const baseMat = new THREE.MeshStandardMaterial({
     color: 0x130e27,
@@ -370,9 +373,11 @@ export function createArenaRenderer(
           const o1 = owners[row + x1];
 
           hBlue[row + gx] =
-            ((o0 === 1 ? 1 : 0) + (oc === 1 ? 1 : 0) + (o1 === 1 ? 1 : 0)) * inv3;
+            ((o0 === 1 ? 1 : 0) + (oc === 1 ? 1 : 0) + (o1 === 1 ? 1 : 0)) *
+            inv3;
           hRed[row + gx] =
-            ((o0 === 2 ? 1 : 0) + (oc === 2 ? 1 : 0) + (o1 === 2 ? 1 : 0)) * inv3;
+            ((o0 === 2 ? 1 : 0) + (oc === 2 ? 1 : 0) + (o1 === 2 ? 1 : 0)) *
+            inv3;
         }
       }
 
@@ -491,7 +496,7 @@ export function createArenaRenderer(
           arr: Float32Array,
           hw: number,
           y: number,
-          baseVert: number
+          baseVert: number,
         ) => {
           const l0x = p0.x - n0x * hw;
           const l0z = p0.y - n0z * hw;
@@ -503,12 +508,24 @@ export function createArenaRenderer(
           const r1z = p1.y + n1z * hw;
 
           let o = baseVert * 3;
-          arr[o++] = l0x; arr[o++] = y; arr[o++] = l0z;
-          arr[o++] = r0x; arr[o++] = y; arr[o++] = r0z;
-          arr[o++] = l1x; arr[o++] = y; arr[o++] = l1z;
-          arr[o++] = r0x; arr[o++] = y; arr[o++] = r0z;
-          arr[o++] = r1x; arr[o++] = y; arr[o++] = r1z;
-          arr[o++] = l1x; arr[o++] = y; arr[o++] = l1z;
+          arr[o++] = l0x;
+          arr[o++] = y;
+          arr[o++] = l0z;
+          arr[o++] = r0x;
+          arr[o++] = y;
+          arr[o++] = r0z;
+          arr[o++] = l1x;
+          arr[o++] = y;
+          arr[o++] = l1z;
+          arr[o++] = r0x;
+          arr[o++] = y;
+          arr[o++] = r0z;
+          arr[o++] = r1x;
+          arr[o++] = y;
+          arr[o++] = r1z;
+          arr[o++] = l1x;
+          arr[o++] = y;
+          arr[o++] = l1z;
         };
 
         writeQuad(ribbon.positions, halfWidth, yMain, vIdx);

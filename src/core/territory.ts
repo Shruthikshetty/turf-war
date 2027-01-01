@@ -1,7 +1,7 @@
 import type { OwnerId, Vec2 } from "@/types";
 
 /**
- * High-resolution continuous territory mask for a circular Paper.io arena.
+ * High-resolution continuous territory mask for a circular arena.
  * Stores ownerId per mask pixel and supports fast loop-closing capture.
  */
 export class TerritoryMask {
@@ -88,8 +88,8 @@ export class TerritoryMask {
       0,
       Math.min(
         this.size - 1,
-        Math.floor(((wx / (2 * this.arenaRadius)) + 0.5) * this.size)
-      )
+        Math.floor((wx / (2 * this.arenaRadius) + 0.5) * this.size),
+      ),
     );
   }
 
@@ -98,8 +98,8 @@ export class TerritoryMask {
       0,
       Math.min(
         this.size - 1,
-        Math.floor(((wy / (2 * this.arenaRadius)) + 0.5) * this.size)
-      )
+        Math.floor((wy / (2 * this.arenaRadius) + 0.5) * this.size),
+      ),
     );
   }
 
@@ -112,7 +112,12 @@ export class TerritoryMask {
     return this.owners[gy * this.size + gx];
   }
 
-  public claimCircle(cx: number, cy: number, radius: number, ownerId: OwnerId): number {
+  public claimCircle(
+    cx: number,
+    cy: number,
+    radius: number,
+    ownerId: OwnerId,
+  ): number {
     const rSq = radius * radius;
     const minX = this.worldToMaskX(cx - radius);
     const maxX = this.worldToMaskX(cx + radius);
@@ -169,7 +174,7 @@ export class TerritoryMask {
     y0: number,
     x1: number,
     y1: number,
-    thickness: number
+    thickness: number,
   ): void {
     const size = this.size;
     const dx = x1 - x0;
@@ -204,7 +209,7 @@ export class TerritoryMask {
   }
 
   /**
-   * Paper.io territory capture when a player's trail reconnects to their territory.
+   * Territory capture when a player's trail reconnects to their territory.
    * Marks existing territory + trail as walls, finds all connected regions inside
    * the circular arena, keeps the largest exterior region open, and fills the trail
    * plus every enclosed region with `ownerId`.
@@ -245,8 +250,12 @@ export class TerritoryMask {
       const pt = trail[i];
       const dist = Math.hypot(pt.x, pt.y);
       if (dist >= this.arenaRadius - 1.35 && dist > 0.001) {
-        const edgeX = this.worldToMaskX((pt.x / dist) * (this.arenaRadius - 0.05));
-        const edgeY = this.worldToMaskY((pt.y / dist) * (this.arenaRadius - 0.05));
+        const edgeX = this.worldToMaskX(
+          (pt.x / dist) * (this.arenaRadius - 0.05),
+        );
+        const edgeY = this.worldToMaskY(
+          (pt.y / dist) * (this.arenaRadius - 0.05),
+        );
         this.rasterizeSegment(wall, nextX, nextY, edgeX, edgeY, 2);
       }
     }
@@ -320,7 +329,7 @@ export class TerritoryMask {
 
     // 4. Determine the exterior component:
     // Prefer the largest region touching the arena border; if none touch the border,
-    // pick the single largest remaining region (classic Paper.io inside-out capture).
+    // pick the single largest remaining region (inside-out capture).
     let exteriorCompId = -1;
     let maxBorderSize = -1;
     let maxAnySize = -1;
@@ -379,8 +388,5 @@ export function segmentsIntersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean {
   const ccw = (p1: Vec2, p2: Vec2, p3: Vec2) =>
     (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
 
-  return (
-    ccw(a, c, d) !== ccw(b, c, d) &&
-    ccw(a, b, c) !== ccw(a, b, d)
-  );
+  return ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
 }
