@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
-import { GameCanvas, GameOverModal, HudOverlay } from "@/components";
+import { GameCanvas, GameOverModal, HudOverlay, Minimap } from "@/components";
 import { GameEngine } from "@/core";
 import { useSafeBack } from "@/hooks";
 import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { getLevelFromXp, useGameStore } from "@/store";
-import type { GameSnapshot } from "@/types";
 import { styles } from "@/styles/game.style";
+import type { GameSnapshot } from "@/types";
+import { useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { View } from "react-native";
 
 export default function GameScreen() {
   const params = useLocalSearchParams<{ mode?: string }>();
@@ -39,7 +39,7 @@ export default function GameScreen() {
             isBot: p.isBot,
           })),
           localPlayerId: multiplayerSession.localPlayerId,
-        }
+        },
       );
     }
     return new GameEngine(
@@ -47,7 +47,7 @@ export default function GameScreen() {
         botCount: matchSize === 4 ? 3 : 1,
         botDifficultyLevel: getLevelFromXp(xp),
       },
-      { name: playerName, color: playerColor }
+      { name: playerName, color: playerColor },
     );
   });
   const engineRef = useRef<GameEngine>(engine);
@@ -115,7 +115,7 @@ export default function GameScreen() {
         payload.players.map((p) => ({
           ...p,
           trail: p.trail ? unpackTrail(p.trail) : undefined,
-        }))
+        })),
       );
       if (dirty) {
         setSnapshot(engine.getSnapshot());
@@ -153,10 +153,10 @@ export default function GameScreen() {
           kills: p.kills,
           trail: p.isOutside ? packTrail(p.trail, 70) : undefined,
         })),
-        engine.status === "gameover"
+        engine.status === "gameover",
       );
     },
-    [isHost]
+    [isHost],
   );
 
   const handleAngleChange = useCallback(
@@ -167,17 +167,17 @@ export default function GameScreen() {
       }
       engineRef.current?.setTargetAngle(
         isMultiplayer ? multiplayerSession.localPlayerId : 1,
-        angleRad
+        angleRad,
       );
     },
-    [isClient, isMultiplayer]
+    [isClient, isMultiplayer],
   );
 
   const handleSnapshot = useCallback(
     (next: GameSnapshot) => {
       setSnapshot(next);
     },
-    [setSnapshot]
+    [setSnapshot],
   );
 
   const handlePlayAgain = useCallback(() => {
@@ -213,6 +213,11 @@ export default function GameScreen() {
         snapshot={snapshot}
         playerColor={playerColor}
         onBack={handleBackToLobby}
+      />
+
+      <Minimap
+        engineRef={engineRef as React.MutableRefObject<GameEngine>}
+        visible={snapshot.status === "playing"}
       />
 
       <GameOverModal

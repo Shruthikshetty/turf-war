@@ -20,12 +20,20 @@ export function HudOverlay({
   playerColor,
   onBack,
 }: HudOverlayProps) {
-  const blueEntry = snapshot.leaderboard.find((e) => e.isLocalPlayer);
-  const redEntry = snapshot.leaderboard.find((e) => !e.isLocalPlayer);
+  const localEntry = snapshot.leaderboard.find((e) => e.isLocalPlayer);
+  const localTeamId = localEntry?.teamId;
+  const hasTeams = localTeamId !== undefined;
 
-  const bluePct = blueEntry?.percentage ?? snapshot.playerPercentage;
-  const redPct = redEntry?.percentage ?? 0;
-  const redColor = redEntry?.color ?? "#F43F5E";
+  const bluePct = hasTeams
+    ? snapshot.leaderboard
+        .filter((e) => e.teamId === localTeamId)
+        .reduce((sum, e) => sum + e.percentage, 0)
+    : (localEntry?.percentage ?? snapshot.playerPercentage);
+  const enemyEntries = hasTeams
+    ? snapshot.leaderboard.filter((e) => e.teamId !== localTeamId)
+    : snapshot.leaderboard.filter((e) => !e.isLocalPlayer);
+  const redPct = enemyEntries.reduce((sum, e) => sum + e.percentage, 0);
+  const redColor = enemyEntries[0]?.color ?? "#F43F5E";
 
   return (
     <View style={styles.container} pointerEvents="box-none">
