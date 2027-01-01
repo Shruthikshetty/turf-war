@@ -1,6 +1,9 @@
 import * as THREE from "three";
+import { Asset } from "expo-asset";
 import { TerritoryMask } from "@/core";
 import type { OwnerId, Vec2 } from "@/types";
+import territoryBlueAsset from "../../assets/textures/territory-blue.jpg";
+import territoryRedAsset from "../../assets/textures/territory-red.jpg";
 
 export interface ArenaRenderer {
   group: THREE.Group;
@@ -32,8 +35,14 @@ const FLOOR_VERTEX_SHADER = `
 `;
 
 const FLOOR_FRAGMENT_SHADER = `
-  precision highp float;
+  precision mediump float;
   uniform sampler2D uMask;
+  uniform sampler2D uTexBlue;
+  uniform sampler2D uTexRed;
+  uniform float uHasTexBlue;
+  uniform float uHasTexRed;
+  uniform vec3 uColorBlue;
+  uniform vec3 uColorRed;
   uniform float uArenaRadius;
   varying vec2 vUv;
   varying vec2 vWorldXZ;
@@ -41,7 +50,6 @@ const FLOOR_FRAGMENT_SHADER = `
   void main() {
     vec4 sampleData = texture2D(uMask, vUv);
     float coverage = sampleData.a;
-    vec3 ownerRgb = sampleData.rgb;
 
     float dist = length(vWorldXZ);
     float normDist = clamp(dist / uArenaRadius, 0.0, 1.0);
@@ -51,12 +59,29 @@ const FLOOR_FRAGMENT_SHADER = `
     float ring = 1.0 - smoothstep(0.03, 0.11, ringDist);
     vec3 floorColor = neutralBase + vec3(0.055, 0.05, 0.085) * ring;
 
-    float fillMask = smoothstep(0.46, 0.54, coverage);
-    float innerMask = smoothstep(0.76, 0.88, coverage);
-    vec3 edgeColor = ownerRgb * 0.72;
-    vec3 territoryColor = mix(edgeColor, ownerRgb, innerMask);
+    vec3 finalColor = floorColor;
 
-    vec3 finalColor = mix(floorColor, territoryColor, fillMask);
+    // Skip expensive pattern texture lookups on neutral floor pixels
+    if (coverage > 0.05) {
+      float blueCov = sampleData.r;
+      float redCov = sampleData.g;
+      vec2 tileUv = fract(vWorldXZ * 0.12);
+      vec3 texBlue = texture2D(uTexBlue, tileUv).rgb;
+      vec3 texRed = texture2D(uTexRed, tileUv).rgb;
+
+      vec3 fillBlue = mix(uColorBlue, texBlue, uHasTexBlue);
+      vec3 fillRed = mix(uColorRed, texRed, uHasTexRed);
+
+      float fillMask = smoothstep(0.44, 0.56, coverage);
+      float innerMask = smoothstep(0.74, 0.88, coverage);
+
+      float redWeight = smoothstep(0.4, 0.6, redCov / max(blueCov + redCov, 0.001));
+      vec3 baseTerritory = mix(fillBlue, fillRed, redWeight);
+      vec3 edgeColor = baseTerritory * 0.68;
+      vec3 territoryColor = mix(edgeColor, baseTerritory, innerMask);
+
+      finalColor = mix(floorColor, territoryColor, fillMask);
+    }
 
     float rimFade = smoothstep(uArenaRadius - 0.8, uArenaRadius, dist);
     finalColor = mix(finalColor, vec3(0.08, 0.06, 0.16), rimFade * 0.55);
@@ -64,11 +89,6 @@ const FLOOR_FRAGMENT_SHADER = `
     gl_FragColor = vec4(finalColor, 1.0);
   }
 `;
-
-function hexToRgb(hex: string): [number, number, number] {
-  const c = new THREE.Color(hex);
-  return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)];
-}
 
 interface TrailRibbon {
   capacity: number;
@@ -165,13 +185,14 @@ function disposeTrailRibbon(ribbon: TrailRibbon): void {
 
 /**
  * Renders the circular Paper.io arena using a smoothed coverage DataTexture +
- * GLSL ShaderMaterial for razor-sharp curved territory edges and per-player 3D trail ribbons.
+ * GLSL ShaderMaterial with tiling chevron fill textures for Blue & Red teams.
  */
 export function createArenaRenderer(
   arenaRadius: number,
   maskSize: number
 ): ArenaRenderer {
   const group = new THREE.Group();
+  let disposed = false;
 
   const pixelData = new Uint8Array(maskSize * maskSize * 4);
   const texture = new THREE.DataTexture(
@@ -186,8 +207,23 @@ export function createArenaRenderer(
   texture.flipY = false;
   texture.needsUpdate = true;
 
-  const tempCov = new Float32Array(maskSize * maskSize);
-  const smoothCov = new Float32Array(maskSize * maskSize);
+  // Placeholder 1x1 textures until the JPEG assets finish downloading
+  const fallbackTex = new THREE.DataTexture(
+    new Uint8Array([255, 255, 255, 255]),
+    1,
+    1,
+    THREE.RGBAFormat
+  );
+  fallbackTex.needsUpdate = true;
+
+  let bluePatternTex: THREE.Texture | null = null;
+  let redPatternTex: THREE.Texture | null = null;
+
+  // Scratch buffers for fast separable blur of blue & red channels only
+  // (coverage = blue + red since owners are mutually exclusive)
+  const total = maskSize * maskSize;
+  const hBlue = new Float32Array(total);
+  const hRed = new Float32Array(total);
 
   const floorGeo = new THREE.CircleGeometry(arenaRadius, 128);
   floorGeo.rotateX(-Math.PI / 2);
@@ -206,12 +242,66 @@ export function createArenaRenderer(
     fragmentShader: FLOOR_FRAGMENT_SHADER,
     uniforms: {
       uMask: { value: texture },
+      uTexBlue: { value: fallbackTex },
+      uTexRed: { value: fallbackTex },
+      uHasTexBlue: { value: 0 },
+      uHasTexRed: { value: 0 },
+      uColorBlue: { value: new THREE.Color("#38BDF8") },
+      uColorRed: { value: new THREE.Color("#F43F5E") },
       uArenaRadius: { value: arenaRadius },
     },
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.position.y = 0;
   group.add(floorMesh);
+
+  const loadPatternTexture = async (
+    moduleId: number,
+    onLoaded: (tex: THREE.Texture) => void
+  ) => {
+    try {
+      const asset = Asset.fromModule(moduleId);
+      if (!asset.downloaded) {
+        await asset.downloadAsync();
+      }
+      if (disposed) {
+        return;
+      }
+      const localUri = asset.localUri ?? asset.uri;
+      if (!localUri) {
+        return;
+      }
+      const tex = new THREE.Texture();
+      tex.image = {
+        localUri,
+        width: asset.width ?? 1024,
+        height: asset.height ?? 1024,
+      };
+      tex.flipY = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      onLoaded(tex);
+    } catch (err) {
+      console.warn("[arenaRenderer] Failed to load territory texture:", err);
+    }
+  };
+
+  void loadPatternTexture(territoryBlueAsset, (tex) => {
+    bluePatternTex = tex;
+    floorMat.uniforms.uTexBlue.value = tex;
+    floorMat.uniforms.uHasTexBlue.value = 1;
+  });
+
+  void loadPatternTexture(territoryRedAsset, (tex) => {
+    redPatternTex = tex;
+    floorMat.uniforms.uTexRed.value = tex;
+    floorMat.uniforms.uHasTexRed.value = 1;
+  });
 
   const baseGeo = new THREE.CylinderGeometry(
     arenaRadius + 0.65,
@@ -251,71 +341,56 @@ export function createArenaRenderer(
     return ribbon;
   };
 
-  const colorCache = new Map<OwnerId, [number, number, number]>();
   const combinedPoints: Vec2[] = [];
 
   return {
     group,
     syncTexture: (mask, ownerColors) => {
-      colorCache.clear();
-      ownerColors.forEach((val, id) => {
-        colorCache.set(id, hexToRgb(val.territory));
-      });
+      const blueCol = ownerColors.get(1)?.territory;
+      const redCol = ownerColors.get(2)?.territory;
+      if (blueCol) {
+        floorMat.uniforms.uColorBlue.value.set(blueCol);
+      }
+      if (redCol) {
+        floorMat.uniforms.uColorRed.value.set(redCol);
+      }
 
       const size = mask.size;
       const owners = mask.owners;
-      const total = size * size;
+      const inv3 = 1 / 3;
 
-      for (let i = 0; i < total; i += 1) {
-        tempCov[i] = owners[i] !== 0 ? 1 : 0;
-      }
+      // Pass 1: Horizontal 3-tap blur for Blue & Red simultaneously
+      for (let gy = 0; gy < size; gy += 1) {
+        const row = gy * size;
+        for (let gx = 0; gx < size; gx += 1) {
+          const x0 = gx > 0 ? gx - 1 : 0;
+          const x1 = gx < size - 1 ? gx + 1 : size - 1;
+          const o0 = owners[row + x0];
+          const oc = owners[row + gx];
+          const o1 = owners[row + x1];
 
-      for (let pass = 0; pass < 2; pass += 1) {
-        const src = pass === 0 ? tempCov : smoothCov;
-        const dst = pass === 0 ? smoothCov : tempCov;
-
-        for (let gy = 0; gy < size; gy += 1) {
-          const y0 = gy > 0 ? gy - 1 : 0;
-          const y1 = gy < size - 1 ? gy + 1 : size - 1;
-          for (let gx = 0; gx < size; gx += 1) {
-            const x0 = gx > 0 ? gx - 1 : 0;
-            const x1 = gx < size - 1 ? gx + 1 : size - 1;
-
-            const sum =
-              src[y0 * size + x0] + src[y0 * size + gx] + src[y0 * size + x1] +
-              src[gy * size + x0] + src[gy * size + gx] + src[gy * size + x1] +
-              src[y1 * size + x0] + src[y1 * size + gx] + src[y1 * size + x1];
-
-            dst[gy * size + gx] = sum * (1 / 9);
-          }
+          hBlue[row + gx] =
+            ((o0 === 1 ? 1 : 0) + (oc === 1 ? 1 : 0) + (o1 === 1 ? 1 : 0)) * inv3;
+          hRed[row + gx] =
+            ((o0 === 2 ? 1 : 0) + (oc === 2 ? 1 : 0) + (o1 === 2 ? 1 : 0)) * inv3;
         }
       }
 
+      // Pass 2: Vertical 3-tap blur directly into RGBA DataTexture bytes
       for (let gy = 0; gy < size; gy += 1) {
+        const r0 = (gy > 0 ? gy - 1 : 0) * size;
+        const rc = gy * size;
+        const r1 = (gy < size - 1 ? gy + 1 : size - 1) * size;
         for (let gx = 0; gx < size; gx += 1) {
-          const idx = gy * size + gx;
-          const p = idx * 4;
-          let ownerId = owners[idx];
+          const b = (hBlue[r0 + gx] + hBlue[rc + gx] + hBlue[r1 + gx]) * inv3;
+          const r = (hRed[r0 + gx] + hRed[rc + gx] + hRed[r1 + gx]) * inv3;
+          const cov = b + r;
 
-          if (ownerId === 0) {
-            if (gx > 0 && owners[idx - 1] !== 0) ownerId = owners[idx - 1];
-            else if (gx < size - 1 && owners[idx + 1] !== 0) ownerId = owners[idx + 1];
-            else if (gy > 0 && owners[idx - size] !== 0) ownerId = owners[idx - size];
-            else if (gy < size - 1 && owners[idx + size] !== 0) ownerId = owners[idx + size];
-          }
-
-          const rgb = ownerId !== 0 ? colorCache.get(ownerId) : undefined;
-          if (rgb) {
-            pixelData[p] = rgb[0];
-            pixelData[p + 1] = rgb[1];
-            pixelData[p + 2] = rgb[2];
-          } else {
-            pixelData[p] = 56;
-            pixelData[p + 1] = 189;
-            pixelData[p + 2] = 248;
-          }
-
-          pixelData[p + 3] = Math.round(Math.max(0, Math.min(1, tempCov[idx])) * 255);
+          const p = (rc + gx) * 4;
+          pixelData[p] = b * 255;
+          pixelData[p + 1] = r * 255;
+          pixelData[p + 2] = 0;
+          pixelData[p + 3] = cov > 1 ? 255 : cov * 255;
         }
       }
 
@@ -448,7 +523,11 @@ export function createArenaRenderer(
     },
 
     dispose: () => {
+      disposed = true;
       texture.dispose();
+      fallbackTex.dispose();
+      bluePatternTex?.dispose();
+      redPatternTex?.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       baseGeo.dispose();

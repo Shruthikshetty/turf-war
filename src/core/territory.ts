@@ -230,8 +230,8 @@ export class TerritoryMask {
       }
     }
 
-    // 2. Rasterize the continuous trail slightly thick so diagonals never leak
-    const trailThickness = 1;
+    // 2. Rasterize the continuous trail with thickness 2 so curves and wall-hugs never leak
+    const trailThickness = 2;
     let prevX = this.worldToMaskX(trail[0].x);
     let prevY = this.worldToMaskY(trail[0].y);
     for (let i = 1; i < trail.length; i += 1) {
@@ -240,6 +240,15 @@ export class TerritoryMask {
       this.rasterizeSegment(wall, prevX, prevY, nextX, nextY, trailThickness);
       prevX = nextX;
       prevY = nextY;
+
+      // If this trail vertex hugs the outer wall, seal the tiny gap to the circle rim
+      const pt = trail[i];
+      const dist = Math.hypot(pt.x, pt.y);
+      if (dist >= this.arenaRadius - 1.35 && dist > 0.001) {
+        const edgeX = this.worldToMaskX((pt.x / dist) * (this.arenaRadius - 0.05));
+        const edgeY = this.worldToMaskY((pt.y / dist) * (this.arenaRadius - 0.05));
+        this.rasterizeSegment(wall, nextX, nextY, edgeX, edgeY, 2);
+      }
     }
 
     // 3. Connected-component flood fill of all non-wall arena pixels
@@ -342,6 +351,18 @@ export class TerritoryMask {
         this.owners[i] = ownerId;
       }
       if (this.owners[i] === ownerId) {
+        ownedCount += 1;
+      }
+    }
+
+    // 6. Auto-fill tiny leftover slivers when nearly 100% captured for a clean instant win
+    if (this.totalArenaCells > 0 && ownedCount / this.totalArenaCells >= 0.99) {
+      ownedCount = 0;
+      for (let i = 0; i < total; i += 1) {
+        if (!this.insideArena[i]) {
+          continue;
+        }
+        this.owners[i] = ownerId;
         ownedCount += 1;
       }
     }

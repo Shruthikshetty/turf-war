@@ -63,6 +63,7 @@ export class GameEngine {
   private lastMaskVersion = 0;
   private lastDisplayedSecond = -1;
   private botBrains = new Map<OwnerId, BotBrain>();
+  private wallHugTime = new Map<OwnerId, number>();
 
   constructor(
     config: Partial<GameConfig> = {},
@@ -120,6 +121,7 @@ export class GameEngine {
     this.mask.clear();
     this.players = [];
     this.botBrains.clear();
+    this.wallHugTime.clear();
     this.status = "playing";
     this.timeRemainingSec = this.config.matchDurationSec;
     this.lastDisplayedSecond = Math.ceil(this.timeRemainingSec);
@@ -263,14 +265,53 @@ export class GameEngine {
       }
       player.direction = angleToDirection(player.angle);
 
-      // 2. Move continuously forward
+      // 2. Detect rim hugging & apply 2-stage rim speed boost (5s -> 1.2x, 10s -> 1.5x)
       const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
-      let nextX = prevPos.x + Math.cos(player.angle) * moveSpeed * dt;
-      let nextY = prevPos.y + Math.sin(player.angle) * moveSpeed * dt;
+      const prevDist = Math.hypot(prevPos.x, prevPos.y);
+      const nx = prevDist > 0.001 ? prevPos.x / prevDist : 0;
+      const ny = prevDist > 0.001 ? prevPos.y / prevDist : 0;
+      const targetOutward =
+        nx * Math.cos(player.targetAngle) + ny * Math.sin(player.targetAngle);
+      const headingOutward =
+        nx * Math.cos(player.angle) + ny * Math.sin(player.angle);
+      const steeringInward = targetOutward < -0.12 || headingOutward < -0.2;
 
-      // 3. Smoothly clamp/slide along the circular arena boundary
-      const dist = Math.hypot(nextX, nextY);
-      if (dist > maxRadius) {
+      const rimThreshold = arenaRadius - 0.95;
+      const snapRadius = arenaRadius - 0.22;
+      let hugTime = this.wallHugTime.get(player.id) ?? 0;
+
+      if (steeringInward || prevDist < rimThreshold) {
+        hugTime = 0;
+      } else {
+        hugTime += dt;
+      }
+
+      const speedMultiplier = hugTime >= 10 ? 1.5 : hugTime >= 5 ? 1.2 : 1.0;
+
+      // Move continuously forward
+      let nextX =
+        prevPos.x + Math.cos(player.angle) * moveSpeed * speedMultiplier * dt;
+      let nextY =
+        prevPos.y + Math.sin(player.angle) * moveSpeed * speedMultiplier * dt;
+
+      // 3. Instant rim stick while hugging the edge, instant release when steering inward
+      let dist = Math.hypot(nextX, nextY);
+      const nearRim = dist >= rimThreshold;
+      if (nearRim && !steeringInward) {
+        if (hugTime === 0) {
+          hugTime = dt;
+        }
+        const snapScale = snapRadius / Math.max(dist, 0.001);
+        nextX *= snapScale;
+        nextY *= snapScale;
+        dist = snapRadius;
+      } else if (steeringInward || !nearRim) {
+        hugTime = 0;
+      }
+
+      this.wallHugTime.set(player.id, hugTime);
+
+      if (dist > maxRadius && (steeringInward || !nearRim)) {
         const scale = maxRadius / dist;
         nextX *= scale;
         nextY *= scale;
@@ -316,6 +357,16 @@ export class GameEngine {
       this.lastMaskVersion = this.mask.version;
       this.gridDirty = true;
       snapshotDirty = true;
+
+      // Second end condition: instant win when any color reaches 100% of the arena
+      if (this.mask.totalArenaCells > 0) {
+        for (let i = 0; i < this.players.length; i += 1) {
+          if (this.players[i].ownedCount >= this.mask.totalArenaCells) {
+            this.status = "gameover";
+            break;
+          }
+        }
+      }
     }
 
     return snapshotDirty;

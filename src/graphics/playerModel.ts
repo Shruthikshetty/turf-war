@@ -301,9 +301,11 @@ export function createPlayerModel(
       currentYaw += diff * 0.3;
     }
 
-    const bob = Math.abs(Math.sin(timeSec * 9)) * 0.08;
+    const bob = Math.abs(Math.sin(timeSec * 10.5)) * 0.11;
+    const waddle = Math.sin(timeSec * 10.5) * 0.085;
     root.position.set(currentX, bob, currentZ);
     root.rotation.y = currentYaw;
+    root.rotation.z = waddle;
   };
 
   return {
