@@ -76,25 +76,8 @@ export const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.text.secondary,
   },
-  playAgainOuter: {
+  playAgainButton: {
     width: "100%",
-    borderRadius: wp(10),
-    backgroundColor: colors.primary.dark,
-    paddingBottom: hp(0.6),
-  },
-  playAgainInner: {
-    backgroundColor: colors.primary.main,
-    borderRadius: wp(10),
-    borderTopWidth: 2,
-    borderTopColor: colors.primary.light,
-    paddingVertical: hp(1.6),
-    alignItems: "center",
-  },
-  playAgainText: {
-    fontSize: rf(17),
-    fontWeight: "900",
-    letterSpacing: 1.2,
-    color: colors.white,
   },
   lobbyButton: {
     width: "100%",

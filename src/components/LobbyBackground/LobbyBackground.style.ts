@@ -1,0 +1,81 @@
+import { StyleSheet } from "react-native";
+import { colors } from "@/constants";
+import { hp, wp } from "@/utils";
+
+export const styles = StyleSheet.create({
+  bgLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: "hidden",
+  },
+  spotlightPurple: {
+    position: "absolute",
+    top: hp(12),
+    alignSelf: "center",
+    width: wp(110),
+    height: wp(110),
+    borderRadius: wp(55),
+    backgroundColor: colors.glow.purple,
+  },
+  spotlightCyan: {
+    position: "absolute",
+    top: hp(20),
+    alignSelf: "center",
+    width: wp(72),
+    height: wp(72),
+    borderRadius: wp(36),
+    backgroundColor: colors.glow.cyan,
+  },
+  horizonContainer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: hp(32),
+    overflow: "hidden",
+  },
+  horizonGlow: {
+    position: "absolute",
+    top: hp(2),
+    alignSelf: "center",
+    width: wp(130),
+    height: hp(10),
+    borderRadius: wp(65),
+    backgroundColor: colors.glow.cyan,
+  },
+  perspectiveFloor: {
+    position: "absolute",
+    top: hp(4),
+    left: -wp(20),
+    right: -wp(20),
+    bottom: -hp(6),
+    backgroundColor: colors.surface.panel,
+    borderTopWidth: 1,
+    borderTopColor: colors.border.accent,
+  },
+  gridRowLine: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: colors.secondary,
+  },
+  gridColLine: {
+    position: "absolute",
+    top: -hp(4),
+    bottom: -hp(4),
+    width: 1,
+    backgroundColor: colors.border.main,
+  },
+  floorFadeTop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: hp(11),
+    backgroundColor: colors.background.backdrop,
+  },
+});

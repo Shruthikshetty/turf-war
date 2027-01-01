@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef } from "react";
-import { Image, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
 import * as THREE from "three";
-import { router } from "expo-router";
+import { CharacterAvatar, TactileButton } from "@/components";
 import {
   CHARACTERS,
   getCharacterById,
   type CharacterDefinition,
 } from "@/constants";
 import { createGameScene, createPlayerModel, type PlayerModelHandle } from "@/graphics";
+import { useSafeBack } from "@/hooks";
 import { useGameStore } from "@/store";
 import { styles } from "./index.style";
 
@@ -139,13 +140,7 @@ export default function CharacterSelectScreen() {
     []
   );
 
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/");
-    }
-  };
+  const handleBack = useSafeBack();
 
   const renderCard = (character: CharacterDefinition) => {
     const isSelected = character.id === selectedCharacterId;
@@ -174,31 +169,17 @@ export default function CharacterSelectScreen() {
           </View>
         ) : null}
 
-        <View
-          style={[
-            styles.cardIconWrap,
-            { backgroundColor: `${character.accentColor}26` },
+        <CharacterAvatar
+          name={character.name}
+          previewImage={character.previewImage}
+          backgroundColor={`${character.accentColor}26`}
+          style={styles.cardIconWrap}
+          fallbackContainerStyle={[
+            styles.placeholderCube,
+            { backgroundColor: character.accentColor },
           ]}
-        >
-          {character.previewImage ? (
-            <Image
-              source={character.previewImage}
-              style={styles.cardImage}
-              resizeMode="cover"
-            />
-          ) : (
-            <View
-              style={[
-                styles.placeholderCube,
-                { backgroundColor: character.accentColor },
-              ]}
-            >
-              <Text style={styles.placeholderInitial}>
-                {character.name.charAt(0).toUpperCase()}
-              </Text>
-            </View>
-          )}
-        </View>
+          fallbackTextStyle={styles.placeholderInitial}
+        />
 
         <Text style={styles.cardName} numberOfLines={1}>
           {character.name}
@@ -256,19 +237,10 @@ export default function CharacterSelectScreen() {
         </ScrollView>
 
         {/* Confirm CTA */}
-        <Pressable
+        <TactileButton
+          label={`USE ${selectedCharacter.name.toUpperCase()}`}
           onPress={handleBack}
-          style={({ pressed }) => [
-            styles.confirmOuter,
-            pressed && styles.confirmPressed,
-          ]}
-        >
-          <View style={styles.confirmInner}>
-            <Text style={styles.confirmText}>
-              USE {selectedCharacter.name.toUpperCase()}
-            </Text>
-          </View>
-        </Pressable>
+        />
       </View>
     </SafeAreaView>
   );

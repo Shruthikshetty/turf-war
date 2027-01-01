@@ -141,16 +141,10 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "hidden",
   },
-  cardImage: {
-    width: "100%",
-    height: "100%",
-  },
   placeholderCube: {
     width: "72%",
     height: "72%",
     borderRadius: wp(2.5),
-    alignItems: "center",
-    justifyContent: "center",
     borderWidth: 1.5,
     borderColor: colors.border.white,
   },
@@ -163,28 +157,5 @@ export const styles = StyleSheet.create({
     fontSize: rf(12),
     fontWeight: "800",
     color: colors.text.primary,
-  },
-  confirmOuter: {
-    borderRadius: wp(12),
-    backgroundColor: colors.primary.dark,
-    paddingBottom: hp(0.65),
-  },
-  confirmInner: {
-    backgroundColor: colors.primary.main,
-    borderRadius: wp(12),
-    borderTopWidth: 2,
-    borderTopColor: colors.primary.light,
-    paddingVertical: hp(1.7),
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  confirmPressed: {
-    transform: [{ translateY: 2 }],
-  },
-  confirmText: {
-    fontSize: rf(17),
-    fontWeight: "900",
-    letterSpacing: 1.4,
-    color: colors.white,
   },
 });

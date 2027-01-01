@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, type Href } from "expo-router";
+import { useSafeBack } from "@/hooks";
 import {
   DEFAULT_UDP_PORT,
   getHotspotIpHint,
@@ -69,14 +70,12 @@ export default function MultiplayerScreen() {
     };
   }, []);
 
+  const safeBack = useSafeBack();
+
   const handleBack = useCallback(() => {
     multiplayerSession.stopDiscovery();
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/" as Href);
-    }
-  }, []);
+    safeBack();
+  }, [safeBack]);
 
   const handleStartHosting = useCallback(async () => {
     setErrorMsg(null);
