@@ -26,6 +26,7 @@ export interface NetworkPlayerState {
   isOutside: boolean;
   isAlive: boolean;
   ownedCount: number;
+  kills?: number;
   /** Compact trail tail sent while outside owned territory. */
   trail?: [number, number][];
 }
@@ -193,6 +194,7 @@ function isNetworkPlayerState(v: unknown): v is NetworkPlayerState {
     typeof p.isOutside === "boolean" &&
     typeof p.isAlive === "boolean" &&
     isNonNegativeInt(p.ownedCount) &&
+    (p.kills === undefined || isNonNegativeInt(p.kills)) &&
     (p.trail === undefined || isTrailPoints(p.trail, 256))
   );
 }

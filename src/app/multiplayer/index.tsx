@@ -18,11 +18,11 @@ import {
   type NetworkPlayerInfo,
 } from "@/multiplayer";
 import { useGameStore } from "@/store";
-import { styles } from "./MultiplayerScreen.style";
+import { styles } from "./index.style";
 
 type TabMode = "host" | "join";
 
-export function MultiplayerScreen() {
+export default function MultiplayerScreen() {
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);

@@ -51,9 +51,30 @@ export const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   statValue: {
-    fontSize: rf(22),
+    fontSize: rf(20),
     fontWeight: "900",
     color: colors.text.primary,
+  },
+  rewardCard: {
+    width: "100%",
+    paddingVertical: hp(1.1),
+    paddingHorizontal: wp(4),
+    borderRadius: wp(4),
+    backgroundColor: "rgba(250, 204, 21, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(250, 204, 21, 0.45)",
+    alignItems: "center",
+    gap: hp(0.25),
+  },
+  rewardTotal: {
+    fontSize: rf(22),
+    fontWeight: "900",
+    color: "#FACC15",
+  },
+  rewardBreakdown: {
+    fontSize: rf(12),
+    fontWeight: "700",
+    color: colors.text.secondary,
   },
   playAgainOuter: {
     width: "100%",

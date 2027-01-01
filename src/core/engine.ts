@@ -8,8 +8,35 @@ import type {
   PlayerState,
   Vec2,
 } from "@/types";
-import { DEFAULT_GAME_CONFIG, PLAYER_PALETTES } from "./config";
-import { TerritoryMask } from "./territory";
+import {
+  DEFAULT_GAME_CONFIG,
+  PLAYER_PALETTES,
+  RESPAWN_DELAY_SEC,
+} from "./config";
+import { segmentsIntersect, TerritoryMask } from "./territory";
+
+const TRAIL_CUT_RADIUS = 0.35;
+const TRAIL_CUT_RADIUS_SQ = TRAIL_CUT_RADIUS * TRAIL_CUT_RADIUS;
+
+function pointToSegmentDistSq(p: Vec2, a: Vec2, b: Vec2): number {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq <= 0.000001) {
+    const dx = p.x - a.x;
+    const dy = p.y - a.y;
+    return dx * dx + dy * dy;
+  }
+  const t = Math.max(
+    0,
+    Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq),
+  );
+  const cx = a.x + t * abx;
+  const cy = a.y + t * aby;
+  const dx = p.x - cx;
+  const dy = p.y - cy;
+  return dx * dx + dy * dy;
+}
 
 const DIRECTION_ANGLES: Record<Direction, number> = {
   right: 0,
@@ -48,6 +75,7 @@ export interface RemotePlayerSnapshot {
   isOutside: boolean;
   isAlive: boolean;
   ownedCount: number;
+  kills?: number;
   trail?: Vec2[];
 }
 
@@ -104,6 +132,8 @@ export class GameEngine {
   private lastDisplayedSecond = -1;
   private botBrains = new Map<OwnerId, BotBrain>();
   private wallHugTime = new Map<OwnerId, number>();
+  private respawnTimers = new Map<OwnerId, number>();
+  private spawnPoints = new Map<OwnerId, Vec2>();
 
   constructor(
     config: Partial<GameConfig> = {},
@@ -171,6 +201,8 @@ export class GameEngine {
     this.players = [];
     this.botBrains.clear();
     this.wallHugTime.clear();
+    this.respawnTimers.clear();
+    this.spawnPoints.clear();
     this.status = "playing";
     this.timeRemainingSec = this.config.matchDurationSec;
     this.lastDisplayedSecond = Math.ceil(this.timeRemainingSec);
@@ -188,6 +220,7 @@ export class GameEngine {
         const spec = this.humanRoster[i];
         const fallback = PLAYER_PALETTES[i % PLAYER_PALETTES.length];
         const spawn = spawnPoints[i % spawnPoints.length];
+        this.spawnPoints.set(spec.id, { x: spawn.x, y: spawn.y });
         const ownedCount = this.mask.claimCircle(
           spawn.x,
           spawn.y,
@@ -223,6 +256,7 @@ export class GameEngine {
           isOutside: false,
           trail: [],
           ownedCount,
+          kills: 0,
           direction: angleToDirection(startAngle),
           nextDirection: angleToDirection(startAngle),
         });
@@ -247,6 +281,7 @@ export class GameEngine {
     for (let i = 0; i < totalPlayers; i += 1) {
       const palette = PLAYER_PALETTES[i];
       const spawn = spawnPoints[i];
+      this.spawnPoints.set(palette.id, { x: spawn.x, y: spawn.y });
       const ownedCount = this.mask.claimCircle(
         spawn.x,
         spawn.y,
@@ -283,6 +318,7 @@ export class GameEngine {
         isOutside: false,
         trail: [],
         ownedCount,
+        kills: 0,
         direction: isLocal ? "right" : "left",
         nextDirection: isLocal ? "right" : "left",
       });
@@ -347,7 +383,8 @@ export class GameEngine {
       }
       if (
         player.ownedCount !== rp.ownedCount ||
-        player.isAlive !== rp.isAlive
+        player.isAlive !== rp.isAlive ||
+        (rp.kills !== undefined && player.kills !== rp.kills)
       ) {
         dirty = true;
       }
@@ -359,6 +396,9 @@ export class GameEngine {
       player.isOutside = rp.isOutside;
       player.isAlive = rp.isAlive;
       player.ownedCount = rp.ownedCount;
+      if (rp.kills !== undefined) {
+        player.kills = rp.kills;
+      }
       if (rp.isOutside && rp.trail) {
         player.trail = rp.trail;
       } else if (!rp.isOutside) {
@@ -413,6 +453,28 @@ export class GameEngine {
     if (this.timeRemainingSec <= 0) {
       this.status = "gameover";
       return true;
+    }
+
+    // Tick respawn timers for eliminated players
+    if (this.respawnTimers.size > 0) {
+      for (const [playerId, remaining] of Array.from(
+        this.respawnTimers.entries(),
+      )) {
+        const nextRemaining = remaining - dt;
+        if (nextRemaining <= 0) {
+          this.respawnTimers.delete(playerId);
+          const deadPlayer = this.players.find((p) => p.id === playerId);
+          if (deadPlayer && !deadPlayer.isAlive) {
+            this.respawnPlayer(deadPlayer);
+            snapshotDirty = true;
+          }
+        } else {
+          if (Math.ceil(nextRemaining) !== Math.ceil(remaining)) {
+            snapshotDirty = true;
+          }
+          this.respawnTimers.set(playerId, nextRemaining);
+        }
+      }
     }
 
     for (let i = 0; i < this.players.length; i += 1) {
@@ -491,6 +553,25 @@ export class GameEngine {
 
       player.position.x = nextX;
       player.position.y = nextY;
+
+      // 4. Trail-cut check: moving across another player's active trail kills them
+      const curPos: Vec2 = { x: nextX, y: nextY };
+      for (let v = 0; v < this.players.length; v += 1) {
+        const victim = this.players[v];
+        if (
+          victim.id === player.id ||
+          !victim.isAlive ||
+          !victim.isOutside ||
+          victim.trail.length < 2
+        ) {
+          continue;
+        }
+        if (this.doesMoveCutTrail(prevPos, curPos, victim)) {
+          player.kills += 1;
+          this.eliminatePlayer(victim);
+          snapshotDirty = true;
+        }
+      }
 
       // 5. Check territory ownership at the player's new position
       const ownerHere = this.mask.getOwnerAt(nextX, nextY);
@@ -692,29 +773,93 @@ export class GameEngine {
     player.ownedCount = 0;
     this.botBrains.delete(player.id);
     this.wallHugTime.delete(player.id);
+    this.respawnTimers.delete(player.id);
     this.mask.clearOwner(player.id);
     this.lastMaskVersion = this.mask.version;
     this.gridDirty = true;
+  }
+
+  private doesMoveCutTrail(
+    prevPos: Vec2,
+    nextPos: Vec2,
+    victim: PlayerState,
+  ): boolean {
+    const trail = victim.trail;
+    for (let i = 0; i < trail.length - 1; i += 1) {
+      const a = trail[i];
+      const b = trail[i + 1];
+      if (
+        segmentsIntersect(prevPos, nextPos, a, b) ||
+        pointToSegmentDistSq(nextPos, a, b) <= TRAIL_CUT_RADIUS_SQ
+      ) {
+        return true;
+      }
+    }
+
+    // Also check the live segment from the last recorded vertex to the victim's position
+    const last = trail[trail.length - 1];
+    if (
+      segmentsIntersect(prevPos, nextPos, last, victim.position) ||
+      pointToSegmentDistSq(nextPos, last, victim.position) <=
+        TRAIL_CUT_RADIUS_SQ
+    ) {
+      return true;
+    }
+
+    return false;
   }
 
   private eliminatePlayer(player: PlayerState): void {
     player.isAlive = false;
     player.isOutside = false;
     player.trail = [];
-    player.ownedCount = 0;
-    this.mask.clearOwner(player.id);
-    this.gridDirty = true;
+    this.botBrains.delete(player.id);
+    this.wallHugTime.delete(player.id);
+    this.respawnTimers.set(player.id, RESPAWN_DELAY_SEC);
+  }
 
-    if (!player.isBot) {
-      this.status = "gameover";
+  private respawnPlayer(player: PlayerState): void {
+    const baseSpawn = this.spawnPoints.get(player.id) ?? { x: 0, y: 0 };
+    let spawn = baseSpawn;
+
+    if (player.ownedCount <= 0) {
+      player.ownedCount = this.mask.claimCircle(
+        baseSpawn.x,
+        baseSpawn.y,
+        this.config.spawnRadius,
+        player.id,
+      );
+      this.gridDirty = true;
+    } else if (this.mask.getOwnerAt(baseSpawn.x, baseSpawn.y) !== player.id) {
+      spawn = this.findNearestOwnedPoint(player.id, baseSpawn) ?? baseSpawn;
+    }
+
+    const startAngle = Math.atan2(-spawn.y, -spawn.x);
+
+    player.isAlive = true;
+    player.isOutside = false;
+    player.trail = [];
+    player.position.x = spawn.x;
+    player.position.y = spawn.y;
+    player.angle = startAngle;
+    player.targetAngle = startAngle;
+    player.direction = angleToDirection(startAngle);
+    player.nextDirection = angleToDirection(startAngle);
+
+    if (player.isBot) {
+      this.botBrains.set(player.id, {
+        phase: "expand",
+        timer: 1.4,
+        curveDir: Math.random() < 0.5 ? 1 : -1,
+        homeAnchor: { x: spawn.x, y: spawn.y },
+        outAngle: normalizeAngle(startAngle + 0.35),
+      });
     }
   }
 
   public getSnapshot(): GameSnapshot {
     const totalCells = Math.max(1, this.mask.totalArenaCells);
-    const sorted = [...this.players].sort(
-      (a, b) => b.ownedCount - a.ownedCount,
-    );
+    const sorted = [...this.players].sort((a, b) => b.ownedCount - a.ownedCount);
 
     const leaderboard: LeaderboardEntry[] = sorted.map((player, index) => ({
       id: player.id,
@@ -722,18 +867,22 @@ export class GameEngine {
       color: player.color,
       ownedCount: player.ownedCount,
       percentage: Number(((player.ownedCount / totalCells) * 100).toFixed(1)),
+      kills: player.kills,
       rank: index + 1,
       isLocalPlayer: player.id === this.localPlayerId,
       isAlive: player.isAlive,
     }));
 
     const localEntry = leaderboard.find((entry) => entry.isLocalPlayer);
+    const localRespawn = this.respawnTimers.get(this.localPlayerId) ?? 0;
 
     return {
       status: this.status,
       timeRemainingSec: Math.ceil(this.timeRemainingSec),
       playerPercentage: localEntry?.percentage ?? 0,
+      playerKills: localEntry?.kills ?? 0,
       playerRank: localEntry?.rank ?? leaderboard.length,
+      respawnInSec: Math.max(0, Math.ceil(localRespawn)),
       leaderboard,
     };
   }

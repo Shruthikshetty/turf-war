@@ -47,6 +47,10 @@ export function HudOverlay({
           <View style={[styles.colorDot, { backgroundColor: redColor }]} />
           <Text style={styles.percentText}>{redPct.toFixed(1)}%</Text>
         </View>
+
+        <View style={styles.scorePill} accessibilityLabel="Kills">
+          <Text style={styles.percentText}>⚔ {snapshot.playerKills}</Text>
+        </View>
       </View>
 
       <View style={styles.scorePill}>
@@ -54,6 +58,14 @@ export function HudOverlay({
           {formatTime(snapshot.timeRemainingSec)}
         </Text>
       </View>
+
+      {snapshot.status === "playing" && snapshot.respawnInSec > 0 ? (
+        <View style={styles.respawnBanner} pointerEvents="none">
+          <Text style={styles.respawnText}>
+            Respawning in {snapshot.respawnInSec}s…
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }

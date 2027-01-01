@@ -11,9 +11,9 @@ import {
 } from "@/constants";
 import { createGameScene, createPlayerModel, type PlayerModelHandle } from "@/graphics";
 import { useGameStore } from "@/store";
-import { styles } from "./CharacterSelectScreen.style";
+import { styles } from "./index.style";
 
-export function CharacterSelectScreen() {
+export default function CharacterSelectScreen() {
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const setSelectedCharacterId = useGameStore((s) => s.setSelectedCharacterId);
   const playerColor = useGameStore((s) => s.playerColor);
