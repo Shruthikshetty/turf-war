@@ -1,7 +1,8 @@
-import * as THREE from "three";
-import { Asset } from "expo-asset";
 import { TerritoryMask } from "@/core";
 import type { OwnerId, Vec2 } from "@/types";
+import { Asset } from "expo-asset";
+import { Platform } from "react-native";
+import * as THREE from "three";
 import territoryBlueAsset from "../../assets/textures/territory-blue.jpg";
 import territoryRedAsset from "../../assets/textures/territory-red.jpg";
 
@@ -9,14 +10,14 @@ export interface ArenaRenderer {
   group: THREE.Group;
   syncTexture: (
     mask: TerritoryMask,
-    ownerColors: Map<OwnerId, { territory: string; trail: string }>
+    ownerColors: Map<OwnerId, { territory: string; trail: string }>,
   ) => void;
   updateTrail: (
     trailPoints: Vec2[],
     headPos: Vec2 | null,
     hexColor: string,
     visible: boolean,
-    ownerId?: OwnerId
+    ownerId?: OwnerId,
   ) => void;
   dispose: () => void;
 }
@@ -41,15 +42,17 @@ const FLOOR_FRAGMENT_SHADER = `
   uniform sampler2D uTexRed;
   uniform float uHasTexBlue;
   uniform float uHasTexRed;
-  uniform vec3 uColorBlue;
-  uniform vec3 uColorRed;
+  uniform vec3 uColor1;
+  uniform vec3 uColor2;
+  uniform vec3 uColor3;
+  uniform vec3 uColor4;
   uniform float uArenaRadius;
   varying vec2 vUv;
   varying vec2 vWorldXZ;
 
   void main() {
     vec4 sampleData = texture2D(uMask, vUv);
-    float coverage = sampleData.a;
+    float coverage = sampleData.r + sampleData.g + sampleData.b + sampleData.a;
 
     float dist = length(vWorldXZ);
     float normDist = clamp(dist / uArenaRadius, 0.0, 1.0);
@@ -63,20 +66,30 @@ const FLOOR_FRAGMENT_SHADER = `
 
     // Skip expensive pattern texture lookups on neutral floor pixels
     if (coverage > 0.05) {
-      float blueCov = sampleData.r;
-      float redCov = sampleData.g;
       vec2 tileUv = fract(vWorldXZ * 0.12);
-      vec3 texBlue = texture2D(uTexBlue, tileUv).rgb;
-      vec3 texRed = texture2D(uTexRed, tileUv).rgb;
+      vec3 texA = texture2D(uTexBlue, tileUv).rgb;
+      vec3 texB = texture2D(uTexRed, tileUv).rgb;
+      float lumA = dot(texA, vec3(0.299, 0.587, 0.114));
+      float lumB = dot(texB, vec3(0.299, 0.587, 0.114));
+      float shadeA = mix(1.0, clamp(0.72 + lumA * 0.56, 0.65, 1.25), uHasTexBlue);
+      float shadeB = mix(1.0, clamp(0.72 + lumB * 0.56, 0.65, 1.25), uHasTexRed);
 
-      vec3 fillBlue = mix(uColorBlue, texBlue, uHasTexBlue);
-      vec3 fillRed = mix(uColorRed, texRed, uHasTexRed);
+      // Tint each player's chosen color with pattern luminance so identity colors stay intact
+      vec3 fill1 = uColor1 * shadeA;
+      vec3 fill2 = uColor2 * shadeB;
+      vec3 fill3 = uColor3 * shadeA;
+      vec3 fill4 = uColor4 * shadeB;
+
+      vec4 weights = sampleData / max(coverage, 0.001);
+      vec3 baseTerritory =
+        fill1 * weights.r +
+        fill2 * weights.g +
+        fill3 * weights.b +
+        fill4 * weights.a;
 
       float fillMask = smoothstep(0.44, 0.56, coverage);
       float innerMask = smoothstep(0.74, 0.88, coverage);
 
-      float redWeight = smoothstep(0.4, 0.6, redCov / max(blueCov + redCov, 0.001));
-      vec3 baseTerritory = mix(fillBlue, fillRed, redWeight);
       vec3 edgeColor = baseTerritory * 0.68;
       vec3 territoryColor = mix(edgeColor, baseTerritory, innerMask);
 
@@ -155,7 +168,10 @@ function createTrailRibbon(parent: THREE.Group): TrailRibbon {
   };
 }
 
-function ensureRibbonCapacity(ribbon: TrailRibbon, requiredVerts: number): void {
+function ensureRibbonCapacity(
+  ribbon: TrailRibbon,
+  requiredVerts: number,
+): void {
   if (requiredVerts <= ribbon.capacity) {
     return;
   }
@@ -189,7 +205,7 @@ function disposeTrailRibbon(ribbon: TrailRibbon): void {
  */
 export function createArenaRenderer(
   arenaRadius: number,
-  maskSize: number
+  maskSize: number,
 ): ArenaRenderer {
   const group = new THREE.Group();
   let disposed = false;
@@ -199,7 +215,7 @@ export function createArenaRenderer(
     pixelData,
     maskSize,
     maskSize,
-    THREE.RGBAFormat
+    THREE.RGBAFormat,
   );
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearFilter;
@@ -212,18 +228,20 @@ export function createArenaRenderer(
     new Uint8Array([255, 255, 255, 255]),
     1,
     1,
-    THREE.RGBAFormat
+    THREE.RGBAFormat,
   );
   fallbackTex.needsUpdate = true;
 
   let bluePatternTex: THREE.Texture | null = null;
   let redPatternTex: THREE.Texture | null = null;
 
-  // Scratch buffers for fast separable blur of blue & red channels only
-  // (coverage = blue + red since owners are mutually exclusive)
+  // Scratch buffers for fast separable blur of up to 4 mutually-exclusive owners
+  // stored in RGBA channels (R=owner 1, G=owner 2, B=owner 3, A=owner 4).
   const total = maskSize * maskSize;
-  const hBlue = new Float32Array(total);
-  const hRed = new Float32Array(total);
+  const h1 = new Float32Array(total);
+  const h2 = new Float32Array(total);
+  const h3 = new Float32Array(total);
+  const h4 = new Float32Array(total);
 
   const floorGeo = new THREE.CircleGeometry(arenaRadius, 128);
   floorGeo.rotateX(-Math.PI / 2);
@@ -246,8 +264,10 @@ export function createArenaRenderer(
       uTexRed: { value: fallbackTex },
       uHasTexBlue: { value: 0 },
       uHasTexRed: { value: 0 },
-      uColorBlue: { value: new THREE.Color("#38BDF8") },
-      uColorRed: { value: new THREE.Color("#F43F5E") },
+      uColor1: { value: new THREE.Color("#38BDF8") },
+      uColor2: { value: new THREE.Color("#F43F5E") },
+      uColor3: { value: new THREE.Color("#34D399") },
+      uColor4: { value: new THREE.Color("#A78BFA") },
       uArenaRadius: { value: arenaRadius },
     },
   });
@@ -257,7 +277,7 @@ export function createArenaRenderer(
 
   const loadPatternTexture = async (
     moduleId: number,
-    onLoaded: (tex: THREE.Texture) => void
+    onLoaded: (tex: THREE.Texture) => void,
   ) => {
     try {
       const asset = Asset.fromModule(moduleId);
@@ -267,6 +287,36 @@ export function createArenaRenderer(
       if (disposed) {
         return;
       }
+
+      if (Platform.OS === "web") {
+        const webUri = asset.uri ?? asset.localUri;
+        if (!webUri || typeof Image === "undefined") {
+          return;
+        }
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.crossOrigin = "anonymous";
+          el.onload = () => resolve(el);
+          el.onerror = () =>
+            reject(new Error(`Failed to decode web texture: ${webUri}`));
+          el.src = webUri;
+        });
+        if (disposed) {
+          return;
+        }
+        const tex = new THREE.Texture(img);
+        tex.flipY = false;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.generateMipmaps = false;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.needsUpdate = true;
+        onLoaded(tex);
+        return;
+      }
+
       const localUri = asset.localUri ?? asset.uri;
       if (!localUri) {
         return;
@@ -307,7 +357,7 @@ export function createArenaRenderer(
     arenaRadius + 0.65,
     arenaRadius + 1.05,
     0.9,
-    128
+    128,
   );
   const baseMat = new THREE.MeshStandardMaterial({
     color: 0x130e27,
@@ -346,20 +396,20 @@ export function createArenaRenderer(
   return {
     group,
     syncTexture: (mask, ownerColors) => {
-      const blueCol = ownerColors.get(1)?.territory;
-      const redCol = ownerColors.get(2)?.territory;
-      if (blueCol) {
-        floorMat.uniforms.uColorBlue.value.set(blueCol);
-      }
-      if (redCol) {
-        floorMat.uniforms.uColorRed.value.set(redCol);
-      }
+      const c1 = ownerColors.get(1)?.territory;
+      const c2 = ownerColors.get(2)?.territory;
+      const c3 = ownerColors.get(3)?.territory;
+      const c4 = ownerColors.get(4)?.territory;
+      if (c1) floorMat.uniforms.uColor1.value.set(c1);
+      if (c2) floorMat.uniforms.uColor2.value.set(c2);
+      if (c3) floorMat.uniforms.uColor3.value.set(c3);
+      if (c4) floorMat.uniforms.uColor4.value.set(c4);
 
       const size = mask.size;
       const owners = mask.owners;
       const inv3 = 1 / 3;
 
-      // Pass 1: Horizontal 3-tap blur for Blue & Red simultaneously
+      // Pass 1: Horizontal 3-tap blur for owners 1–4 simultaneously
       for (let gy = 0; gy < size; gy += 1) {
         const row = gy * size;
         for (let gx = 0; gx < size; gx += 1) {
@@ -369,10 +419,18 @@ export function createArenaRenderer(
           const oc = owners[row + gx];
           const o1 = owners[row + x1];
 
-          hBlue[row + gx] =
-            ((o0 === 1 ? 1 : 0) + (oc === 1 ? 1 : 0) + (o1 === 1 ? 1 : 0)) * inv3;
-          hRed[row + gx] =
-            ((o0 === 2 ? 1 : 0) + (oc === 2 ? 1 : 0) + (o1 === 2 ? 1 : 0)) * inv3;
+          h1[row + gx] =
+            ((o0 === 1 ? 1 : 0) + (oc === 1 ? 1 : 0) + (o1 === 1 ? 1 : 0)) *
+            inv3;
+          h2[row + gx] =
+            ((o0 === 2 ? 1 : 0) + (oc === 2 ? 1 : 0) + (o1 === 2 ? 1 : 0)) *
+            inv3;
+          h3[row + gx] =
+            ((o0 === 3 ? 1 : 0) + (oc === 3 ? 1 : 0) + (o1 === 3 ? 1 : 0)) *
+            inv3;
+          h4[row + gx] =
+            ((o0 === 4 ? 1 : 0) + (oc === 4 ? 1 : 0) + (o1 === 4 ? 1 : 0)) *
+            inv3;
         }
       }
 
@@ -382,15 +440,16 @@ export function createArenaRenderer(
         const rc = gy * size;
         const r1 = (gy < size - 1 ? gy + 1 : size - 1) * size;
         for (let gx = 0; gx < size; gx += 1) {
-          const b = (hBlue[r0 + gx] + hBlue[rc + gx] + hBlue[r1 + gx]) * inv3;
-          const r = (hRed[r0 + gx] + hRed[rc + gx] + hRed[r1 + gx]) * inv3;
-          const cov = b + r;
+          const v1 = (h1[r0 + gx] + h1[rc + gx] + h1[r1 + gx]) * inv3;
+          const v2 = (h2[r0 + gx] + h2[rc + gx] + h2[r1 + gx]) * inv3;
+          const v3 = (h3[r0 + gx] + h3[rc + gx] + h3[r1 + gx]) * inv3;
+          const v4 = (h4[r0 + gx] + h4[rc + gx] + h4[r1 + gx]) * inv3;
 
           const p = (rc + gx) * 4;
-          pixelData[p] = b * 255;
-          pixelData[p + 1] = r * 255;
-          pixelData[p + 2] = 0;
-          pixelData[p + 3] = cov > 1 ? 255 : cov * 255;
+          pixelData[p] = v1 * 255;
+          pixelData[p + 1] = v2 * 255;
+          pixelData[p + 2] = v3 * 255;
+          pixelData[p + 3] = v4 * 255;
         }
       }
 
@@ -491,7 +550,7 @@ export function createArenaRenderer(
           arr: Float32Array,
           hw: number,
           y: number,
-          baseVert: number
+          baseVert: number,
         ) => {
           const l0x = p0.x - n0x * hw;
           const l0z = p0.y - n0z * hw;
@@ -503,12 +562,24 @@ export function createArenaRenderer(
           const r1z = p1.y + n1z * hw;
 
           let o = baseVert * 3;
-          arr[o++] = l0x; arr[o++] = y; arr[o++] = l0z;
-          arr[o++] = r0x; arr[o++] = y; arr[o++] = r0z;
-          arr[o++] = l1x; arr[o++] = y; arr[o++] = l1z;
-          arr[o++] = r0x; arr[o++] = y; arr[o++] = r0z;
-          arr[o++] = r1x; arr[o++] = y; arr[o++] = r1z;
-          arr[o++] = l1x; arr[o++] = y; arr[o++] = l1z;
+          arr[o++] = l0x;
+          arr[o++] = y;
+          arr[o++] = l0z;
+          arr[o++] = r0x;
+          arr[o++] = y;
+          arr[o++] = r0z;
+          arr[o++] = l1x;
+          arr[o++] = y;
+          arr[o++] = l1z;
+          arr[o++] = r0x;
+          arr[o++] = y;
+          arr[o++] = r0z;
+          arr[o++] = r1x;
+          arr[o++] = y;
+          arr[o++] = r1z;
+          arr[o++] = l1x;
+          arr[o++] = y;
+          arr[o++] = l1z;
         };
 
         writeQuad(ribbon.positions, halfWidth, yMain, vIdx);

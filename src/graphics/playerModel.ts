@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import * as THREE from "three";
 import { Asset } from "expo-asset";
 import type { Direction } from "@/types";
@@ -138,6 +139,10 @@ export function createPlayerModel(
       xhr.open("GET", uri, true);
       xhr.responseType = "arraybuffer";
       xhr.onload = () => {
+        if (xhr.status !== 0 && (xhr.status < 200 || xhr.status >= 300)) {
+          reject(new Error(`HTTP ${xhr.status} reading GLB URI: ${uri}`));
+          return;
+        }
         if (xhr.response instanceof ArrayBuffer) {
           resolve(xhr.response);
         } else {
@@ -186,7 +191,7 @@ export function createPlayerModel(
         return;
       }
 
-      // Load optional extracted JPEG texture natively via expo-gl localUri
+      // Load optional extracted JPEG texture (browser Image on web, expo-gl localUri on native)
       if (textureAsset !== undefined) {
         try {
           const texAsset = Asset.fromModule(textureAsset);
@@ -196,21 +201,46 @@ export function createPlayerModel(
           if (disposed) {
             return;
           }
-          const localUri = texAsset.localUri ?? texAsset.uri;
-          if (localUri) {
-            const tex = new THREE.Texture();
-            tex.image = {
-              localUri,
-              width: texAsset.width ?? 1024,
-              height: texAsset.height ?? 1024,
-            };
-            tex.flipY = false;
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.generateMipmaps = false;
-            tex.minFilter = THREE.LinearFilter;
-            tex.magFilter = THREE.LinearFilter;
-            tex.needsUpdate = true;
-            loadedTexture = tex;
+          if (Platform.OS === "web") {
+            const webUri = texAsset.uri ?? texAsset.localUri;
+            if (webUri && typeof Image !== "undefined") {
+              const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+                const el = new Image();
+                el.crossOrigin = "anonymous";
+                el.onload = () => resolve(el);
+                el.onerror = () =>
+                  reject(new Error(`Failed to decode web character texture: ${webUri}`));
+                el.src = webUri;
+              });
+              if (disposed) {
+                return;
+              }
+              const tex = new THREE.Texture(img);
+              tex.flipY = false;
+              tex.colorSpace = THREE.SRGBColorSpace;
+              tex.generateMipmaps = false;
+              tex.minFilter = THREE.LinearFilter;
+              tex.magFilter = THREE.LinearFilter;
+              tex.needsUpdate = true;
+              loadedTexture = tex;
+            }
+          } else {
+            const localUri = texAsset.localUri ?? texAsset.uri;
+            if (localUri) {
+              const tex = new THREE.Texture();
+              tex.image = {
+                localUri,
+                width: texAsset.width ?? 1024,
+                height: texAsset.height ?? 1024,
+              };
+              tex.flipY = false;
+              tex.colorSpace = THREE.SRGBColorSpace;
+              tex.generateMipmaps = false;
+              tex.minFilter = THREE.LinearFilter;
+              tex.magFilter = THREE.LinearFilter;
+              tex.needsUpdate = true;
+              loadedTexture = tex;
+            }
           }
         } catch (texErr) {
           console.warn("[playerModel] Failed to load texture:", texErr);

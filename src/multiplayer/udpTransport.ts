@@ -14,7 +14,7 @@ import type {
 } from "./transport";
 
 interface UdpSocketLike {
-  bind(port: number, callback?: () => void): void;
+  bind(port: number, callback?: (err?: Error | null) => void): void;
   send(
     buffer: Uint8Array | string,
     offset: number,
@@ -146,14 +146,22 @@ export class UdpHostTransport implements HostTransport {
         this.handleIncoming(rinfo.address, rinfo.port, msg);
       });
 
-      socket.bind(port, () => {
+      socket.bind(port, (err?: Error | null) => {
+        if (err) {
+          if (!settled) {
+            settled = true;
+            this.stop();
+            reject(err);
+          }
+          return;
+        }
         try {
           socket.setBroadcast?.(true);
         } catch {
           // Some Android devices reject setBroadcast silently; direct IP still works.
         }
-        this.running = true;
         if (!settled) {
+          this.running = true;
           settled = true;
           resolve({ port: this.port });
         }
@@ -444,7 +452,14 @@ export class UdpClientTransport implements ClientTransport {
       socket.on("error", (err) => {
         if (!settled) {
           settled = true;
-          this.socket = null;
+          try {
+            socket.close();
+          } catch {
+            // Ignore close errors.
+          }
+          if (this.socket === socket) {
+            this.socket = null;
+          }
           reject(err);
         }
       });
@@ -492,7 +507,22 @@ export class UdpClientTransport implements ClientTransport {
         this.handlers.forEach((handler) => handler(msg));
       });
 
-      socket.bind(0, () => {
+      socket.bind(0, (err?: Error | null) => {
+        if (err) {
+          if (!settled) {
+            settled = true;
+            try {
+              socket.close();
+            } catch {
+              // Ignore close errors.
+            }
+            if (this.socket === socket) {
+              this.socket = null;
+            }
+            reject(err);
+          }
+          return;
+        }
         try {
           socket.setBroadcast?.(true);
         } catch {

@@ -20,6 +20,7 @@ Because this app uses native UDP sockets (`react-native-udp`) and `expo-network`
 React Native's New Architecture compiles deep C++ paths inside `android/app/.cxx`. On Windows, both steps below are required:
 
 ### 1. Enable Long Paths in Windows
+
 Open **Command Prompt (Run as administrator)** and run:
 
 ```cmd
@@ -29,11 +30,26 @@ reg add "HKLM\SYSTEM\CurrentControlSet\Control\FileSystem" /v LongPathsEnabled /
 Then **restart your PC**.
 
 ### 2. Install CMake `3.31.6`+ (Includes Ninja 1.12+)
+
 Older Android SDK CMake (e.g. `3.22.1`) bundles Ninja `1.10.2`, which still enforces 260 characters even when Windows Long Paths is enabled.
 
 - **Android Studio:** Settings → **Languages & Frameworks** → **Android SDK** → **SDK Tools** → update **CMake** (or check **Show Package Details** and install `3.31.6` or newer) → **Apply** → **OK**.
+- **Select CMake `3.31.6` in your user-level Gradle init script** (do not pin it in `app.json`, which also affects Linux EAS builds where `3.31.6` is not installed). Create or update `%USERPROFILE%\.gradle\init.gradle`:
 
-*(Alternative without modifying Windows settings: move the project folder closer to the drive root, e.g. `C:\tw`.)*
+```groovy
+allprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty("android")) {
+            def androidExt = project.extensions.findByName("android")
+            if (androidExt?.hasProperty("externalNativeBuild")) {
+                androidExt.externalNativeBuild.cmake.version = "3.31.6"
+            }
+        }
+    }
+}
+```
+
+_(Alternative without modifying Windows settings: move the project folder closer to the drive root, e.g. `C:\tw`.)_
 
 ---
 
@@ -56,16 +72,19 @@ npx expo run:android --device
 ```
 
 Or build the APK directly using the npm script:
+
 ```cmd
 npm run android:debug
 ```
 
 APK output:
+
 ```text
 android\app\build\outputs\apk\debug\app-debug.apk
 ```
 
 Start Metro for daily JS/UI edits (no rebuild needed unless native deps change):
+
 ```cmd
 npx expo start --dev-client
 ```
@@ -81,6 +100,7 @@ npm run android:release
 ```
 
 APK output:
+
 ```text
 android\app\build\outputs\apk\release\app-release.apk
 ```
@@ -125,4 +145,5 @@ npx eas-cli@latest build --profile production --platform android
   rmdir /s /q android\app\.cxx
   npx expo run:android --device
   ```
+- **iOS UDP broadcast room discovery**: Physical iOS devices require Apple's `com.apple.developer.networking.multicast` entitlement approval and matching provisioning profile to send UDP broadcasts to `255.255.255.255`. It is intentionally omitted from `app.json` so builds do not fail without approval; manual IP entry works without it.
 - **Gradle cache location (Windows)**: `C:\Users\<user>\.gradle\wrapper\dists\`

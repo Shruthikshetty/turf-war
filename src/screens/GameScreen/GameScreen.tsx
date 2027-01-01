@@ -74,6 +74,11 @@ export function GameScreen() {
       return;
     }
 
+    const unsubLeave = multiplayerSession.onPlayerLeave((playerId) => {
+      engine.removePlayer(playerId);
+      setSnapshot(engine.getSnapshot());
+    });
+
     if (isHost) {
       engine.onCapture = (playerId, trail) => {
         multiplayerSession.broadcastCapture(playerId, trail);
@@ -84,6 +89,7 @@ export function GameScreen() {
       return () => {
         engine.onCapture = undefined;
         unsubInput();
+        unsubLeave();
       };
     }
 
@@ -109,6 +115,7 @@ export function GameScreen() {
     return () => {
       unsubState();
       unsubCapture();
+      unsubLeave();
     };
   }, [isHost, isMultiplayer, setSnapshot]);
 

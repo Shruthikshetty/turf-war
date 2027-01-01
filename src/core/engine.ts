@@ -93,10 +93,13 @@ export class GameEngine {
     options: {
       humanPlayers?: HumanPlayerSpec[];
       localPlayerId?: OwnerId;
-    } = {}
+    } = {},
   ) {
     this.config = { ...DEFAULT_GAME_CONFIG, ...config };
-    this.mask = new TerritoryMask(this.config.maskSize, this.config.arenaRadius);
+    this.mask = new TerritoryMask(
+      this.config.maskSize,
+      this.config.arenaRadius,
+    );
     this.localCustomization = localCustomization;
     this.humanRoster = options.humanPlayers ?? null;
     this.localPlayerId = options.localPlayerId ?? 1;
@@ -171,7 +174,7 @@ export class GameEngine {
           spawn.x,
           spawn.y,
           spawnRadius,
-          spec.id
+          spec.id,
         );
         const startAngle = Math.atan2(-spawn.y, -spawn.x);
 
@@ -179,7 +182,7 @@ export class GameEngine {
         if (usedColors.has(chosenColor.toUpperCase())) {
           const nextPalette =
             PLAYER_PALETTES.find(
-              (pal) => !usedColors.has(pal.color.toUpperCase())
+              (pal) => !usedColors.has(pal.color.toUpperCase()),
             ) ?? fallback;
           chosenColor = nextPalette.color;
         }
@@ -190,7 +193,8 @@ export class GameEngine {
           name: spec.name || fallback.name,
           color: chosenColor,
           trailColor:
-            spec.trailColor && spec.trailColor.toUpperCase() === chosenColor.toUpperCase()
+            spec.trailColor &&
+            spec.trailColor.toUpperCase() === chosenColor.toUpperCase()
               ? spec.trailColor
               : chosenColor,
           isBot: Boolean(spec.isBot),
@@ -229,7 +233,7 @@ export class GameEngine {
         spawn.x,
         spawn.y,
         spawnRadius,
-        palette.id
+        palette.id,
       );
 
       const isLocal = i === 0;
@@ -308,7 +312,7 @@ export class GameEngine {
   public applyRemoteState(
     timeRemainingSec: number,
     status: GameStatus,
-    remotePlayers: RemotePlayerSnapshot[]
+    remotePlayers: RemotePlayerSnapshot[],
   ): boolean {
     const prevSecond = Math.ceil(this.timeRemainingSec);
     const nextSecond = Math.ceil(timeRemainingSec);
@@ -323,7 +327,10 @@ export class GameEngine {
       if (!player) {
         continue;
       }
-      if (player.ownedCount !== rp.ownedCount || player.isAlive !== rp.isAlive) {
+      if (
+        player.ownedCount !== rp.ownedCount ||
+        player.isAlive !== rp.isAlive
+      ) {
         dirty = true;
       }
       player.position.x = rp.x;
@@ -407,7 +414,7 @@ export class GameEngine {
         player.angle = player.targetAngle;
       } else {
         player.angle = normalizeAngle(
-          player.angle + Math.sign(angleDiff) * maxTurn
+          player.angle + Math.sign(angleDiff) * maxTurn,
         );
       }
       player.direction = angleToDirection(player.angle);
@@ -550,7 +557,7 @@ export class GameEngine {
   private updateBotSteering(
     bot: PlayerState,
     dt: number,
-    maxRadius: number
+    maxRadius: number,
   ): void {
     const brain = this.botBrains.get(bot.id);
     if (!brain) {
@@ -594,7 +601,7 @@ export class GameEngine {
       // Revalidate return anchor in case the local player captured it
       const anchorOwner = this.mask.getOwnerAt(
         brain.homeAnchor.x,
-        brain.homeAnchor.y
+        brain.homeAnchor.y,
       );
       if (anchorOwner !== bot.id || brain.timer <= 0) {
         const nearest = this.findNearestOwnedPoint(bot.id, bot.position);
@@ -612,7 +619,7 @@ export class GameEngine {
       // Steer smoothly back into the red home territory to close & claim the loop!
       const backAngle = Math.atan2(
         brain.homeAnchor.y - bot.position.y,
-        brain.homeAnchor.x - bot.position.x
+        brain.homeAnchor.x - bot.position.x,
       );
       bot.targetAngle = backAngle;
     }
@@ -648,6 +655,26 @@ export class GameEngine {
     return found ? { x: bestX, y: bestY } : null;
   }
 
+  /**
+   * Removes a departed multiplayer participant from the active match by
+   * clearing their trail and territory without ending the match for others.
+   */
+  public removePlayer(playerId: OwnerId): void {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player || !player.isAlive) {
+      return;
+    }
+    player.isAlive = false;
+    player.isOutside = false;
+    player.trail = [];
+    player.ownedCount = 0;
+    this.botBrains.delete(player.id);
+    this.wallHugTime.delete(player.id);
+    this.mask.clearOwner(player.id);
+    this.lastMaskVersion = this.mask.version;
+    this.gridDirty = true;
+  }
+
   private eliminatePlayer(player: PlayerState): void {
     player.isAlive = false;
     player.isOutside = false;
@@ -664,7 +691,7 @@ export class GameEngine {
   public getSnapshot(): GameSnapshot {
     const totalCells = Math.max(1, this.mask.totalArenaCells);
     const sorted = [...this.players].sort(
-      (a, b) => b.ownedCount - a.ownedCount
+      (a, b) => b.ownedCount - a.ownedCount,
     );
 
     const leaderboard: LeaderboardEntry[] = sorted.map((player, index) => ({
