@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { PLAYER_PALETTES } from "@/core";
 import type { GameSnapshot } from "@/types";
 
 const INITIAL_SNAPSHOT: GameSnapshot = {
@@ -9,17 +10,35 @@ const INITIAL_SNAPSHOT: GameSnapshot = {
 };
 
 interface GameStoreState {
+  playerName: string;
+  playerColor: string;
+  bestPercentage: number;
+  soundEnabled: boolean;
   snapshot: GameSnapshot;
+  setPlayerName: (name: string) => void;
+  setPlayerColor: (color: string) => void;
+  toggleSound: () => void;
   setSnapshot: (next: GameSnapshot) => void;
   resetSnapshot: () => void;
 }
 
 /**
- * Global Zustand store for UI/HUD overlay state only.
+ * Global Zustand store for UI/HUD overlay and lobby state only.
  * High-frequency game ticks remain decoupled inside src/core/.
  */
 export const useGameStore = create<GameStoreState>((set) => ({
+  playerName: "Player 1",
+  playerColor: PLAYER_PALETTES[0].color,
+  bestPercentage: 42.8,
+  soundEnabled: true,
   snapshot: INITIAL_SNAPSHOT,
-  setSnapshot: (next) => set({ snapshot: next }),
+  setPlayerName: (playerName) => set({ playerName }),
+  setPlayerColor: (playerColor) => set({ playerColor }),
+  toggleSound: () => set((state) => ({ soundEnabled: !state.soundEnabled })),
+  setSnapshot: (next) =>
+    set((state) => ({
+      snapshot: next,
+      bestPercentage: Math.max(state.bestPercentage, next.playerPercentage),
+    })),
   resetSnapshot: () => set({ snapshot: INITIAL_SNAPSHOT }),
 }));

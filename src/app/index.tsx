@@ -1,5 +1,5 @@
-import { GameScreen } from "@/screens";
+import { LobbyScreen } from "@/screens";
 
 export default function Index() {
-  return <GameScreen />;
+  return <LobbyScreen />;
 }

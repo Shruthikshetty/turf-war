@@ -17,6 +17,7 @@ A Paper.io clone built with React Native, Expo, TypeScript (strict mode), and Th
 assets/
 ├── fonts/              # Custom fonts
 ├── icons/              # App and HUD icons
+├── models/             # Low-poly .glb 3D assets (avatars, props)
 └── textures/           # Game textures
 
 src/
