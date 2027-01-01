@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { PanResponder, View } from "react-native";
 import { GLView, type ExpoWebGLRenderingContext } from "expo-gl";
+import { getCharacterById, type CharacterId } from "@/constants";
 import type { GameEngine } from "@/core";
 import {
   createArenaRenderer,
@@ -16,6 +17,11 @@ import { styles } from "./GameCanvas.style";
 interface GameCanvasProps {
   engineRef: MutableRefObject<GameEngine>;
   resetSignal: number;
+  selectedCharacterId: CharacterId;
+  /** When true, positions/states come from the multiplayer host snapshot. */
+  isRemoteClient?: boolean;
+  /** Optional per-frame hook called right after the host advances simulation. */
+  onHostTick?: (engine: GameEngine) => void;
   onAngleChange: (angleRad: number) => void;
   onSnapshot: (snapshot: GameSnapshot) => void;
 }
@@ -26,6 +32,9 @@ const MAX_JOYSTICK_RADIUS = 56;
 export function GameCanvas({
   engineRef,
   resetSignal,
+  selectedCharacterId,
+  isRemoteClient = false,
+  onHostTick,
   onAngleChange,
   onSnapshot,
 }: GameCanvasProps) {
@@ -34,11 +43,21 @@ export function GameCanvas({
   const mountedRef = useRef(true);
   const cleanupRef = useRef<(() => void) | null>(null);
   const onAngleChangeRef = useRef(onAngleChange);
+  const onHostTickRef = useRef(onHostTick);
+  const isRemoteClientRef = useRef(isRemoteClient);
   const originRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     onAngleChangeRef.current = onAngleChange;
   }, [onAngleChange]);
+
+  useEffect(() => {
+    onHostTickRef.current = onHostTick;
+  }, [onHostTick]);
+
+  useEffect(() => {
+    isRemoteClientRef.current = isRemoteClient;
+  }, [isRemoteClient]);
 
   useEffect(() => {
     lastFrameTimeRef.current = 0;
@@ -90,7 +109,7 @@ export function GameCanvas({
           onAngleChangeRef.current(Math.atan2(dy, dx));
 
           // Gently pull the invisible anchor along when dragged past MAX_JOYSTICK_RADIUS
-          // so changing direction quickly feels crisp like Paper.io 2.
+          // so changing direction quickly feels crisp and responsive.
           if (dist > MAX_JOYSTICK_RADIUS) {
             const pull = dist - MAX_JOYSTICK_RADIUS;
             origin.x += (dx / dist) * pull;
@@ -118,12 +137,13 @@ export function GameCanvas({
       );
       const localPlayer = engine.getLocalPlayer();
       const playerModels = new Map<OwnerId, PlayerModelHandle>();
+      const localChar = getCharacterById(selectedCharacterId);
 
       for (let i = 0; i < engine.players.length; i += 1) {
         const p = engine.players[i];
         const model = p.isBot
           ? createBotModel(p.color)
-          : createPlayerModel(p.color);
+          : createPlayerModel(p.color, localChar.modelAsset, localChar.textureAsset);
         playerModels.set(p.id, model);
         sceneCtx.scene.add(model.group);
       }
@@ -194,7 +214,13 @@ export function GameCanvas({
         lastFrameTimeRef.current = now;
         const dtSec = Math.min(Math.max(rawDt, 0.001), 0.05);
 
-        const snapshotDirty = engine.update(dtSec);
+        const snapshotDirty = isRemoteClientRef.current
+          ? false
+          : engine.update(dtSec);
+
+        if (!isRemoteClientRef.current) {
+          onHostTickRef.current?.(engine);
+        }
 
         if (engine.gridDirty) {
           syncColors();
@@ -238,7 +264,7 @@ export function GameCanvas({
 
       frameIdRef.current = requestAnimationFrame(renderLoop);
     },
-    [engineRef, onSnapshot]
+    [engineRef, onSnapshot, selectedCharacterId]
   );
 
   return (

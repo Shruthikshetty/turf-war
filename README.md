@@ -1,6 +1,6 @@
-# Turf War
+# Turf War (`TURF.IO`)
 
-A Paper.io clone built with React Native, Expo, TypeScript (strict mode), and Three.js via `expo-gl`.
+A 3D real-time territory capture game built with React Native, Expo, TypeScript (strict mode), and Three.js via `expo-gl` — featuring Solo vs Bot and local hotspot UDP multiplayer.
 
 ## Tech Stack
 

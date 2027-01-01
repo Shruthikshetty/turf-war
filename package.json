@@ -8,12 +8,14 @@
     "expo": "~58.1.5",
     "expo-asset": "~58.0.21",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.23",
     "expo-device": "~58.0.5",
     "expo-font": "~58.0.12",
     "expo-gl": "~58.0.4",
     "expo-glass-effect": "~58.0.6",
     "expo-image": "~58.0.19",
     "expo-linking": "~58.0.18",
+    "expo-network": "~58.0.6",
     "expo-router": "~58.1.2",
     "expo-splash-screen": "~58.0.16",
     "expo-status-bar": "~58.0.6",
@@ -24,11 +26,10 @@
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "~3.3.0",
-    "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
+    "react-native-udp": "^4.1.7",
     "react-native-web": "~0.21.4",
-    "react-native-worklets": "0.13.3",
     "three": "^0.188.0",
     "zustand": "^5.1.1"
   },
@@ -39,10 +40,23 @@
   "scripts": {
     "start": "expo start",
     "reset-project": "node ./scripts/reset-project.js",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "android:debug": "android\\gradlew.bat -p android app:assembleDebug -x lint -x test --configure-on-demand --build-cache -PreactNativeDevServerPort=8081 -PreactNativeArchitectures=arm64-v8a,x86_64",
+    "android:release": "android\\gradlew.bat -p android app:assembleRelease -x lint -x test --configure-on-demand --build-cache -PreactNativeArchitectures=arm64-v8a,x86_64",
+    "android:install:debug": "adb install -r android\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+    "android:install:release": "adb install -r android\\app\\build\\outputs\\apk\\release\\app-release.apk",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint"
+  },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": [
+          "react-native-udp"
+        ]
+      }
+    }
   },
   "private": true
 }

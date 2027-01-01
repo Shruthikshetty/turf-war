@@ -1,25 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { GameCanvas, GameOverModal, HudOverlay } from "@/components";
 import { DEFAULT_GAME_CONFIG, GameEngine } from "@/core";
+import { multiplayerSession, packTrail, unpackTrail } from "@/multiplayer";
 import { useGameStore } from "@/store";
 import type { GameSnapshot } from "@/types";
 import { styles } from "./GameScreen.style";
 
 export function GameScreen() {
+  const params = useLocalSearchParams<{ mode?: string }>();
   const playerName = useGameStore((s) => s.playerName);
   const playerColor = useGameStore((s) => s.playerColor);
+  const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const bestPercentage = useGameStore((s) => s.bestPercentage);
   const snapshot = useGameStore((s) => s.snapshot);
   const setSnapshot = useGameStore((s) => s.setSnapshot);
 
+  const isMultiplayer =
+    params.mode === "mp" && multiplayerSession.role !== "none";
+  const isHost = isMultiplayer && multiplayerSession.role === "host";
+  const isClient = isMultiplayer && multiplayerSession.role === "client";
+
   const engineRef = useRef<GameEngine | null>(null);
   if (engineRef.current === null) {
-    engineRef.current = new GameEngine(
-      { botCount: DEFAULT_GAME_CONFIG.botCount },
-      { name: playerName, color: playerColor }
-    );
+    if (isMultiplayer && multiplayerSession.players.length > 0) {
+      engineRef.current = new GameEngine(
+        { botCount: 0 },
+        { name: playerName, color: playerColor },
+        {
+          humanPlayers: multiplayerSession.players.map((p) => ({
+            id: p.id,
+            name: p.name,
+            color: p.color,
+            isBot: p.isBot,
+          })),
+          localPlayerId: multiplayerSession.localPlayerId,
+        }
+      );
+    } else {
+      engineRef.current = new GameEngine(
+        { botCount: DEFAULT_GAME_CONFIG.botCount },
+        { name: playerName, color: playerColor }
+      );
+    }
   }
 
   const [resetSignal, setResetSignal] = useState(0);
@@ -32,17 +56,118 @@ export function GameScreen() {
     }
   }, [setSnapshot]);
 
-  // Keep player customization synced if user returns from lobby with new color/name
+  // Keep player customization synced for solo mode
   useEffect(() => {
+    if (isMultiplayer) {
+      return;
+    }
     engineRef.current?.setLocalCustomization({
       name: playerName,
       color: playerColor,
     });
-  }, [playerName, playerColor]);
+  }, [isMultiplayer, playerName, playerColor]);
 
-  const handleAngleChange = useCallback((angleRad: number) => {
-    engineRef.current?.setTargetAngle(1, angleRad);
-  }, []);
+  // Wire authoritative multiplayer events
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !isMultiplayer) {
+      return;
+    }
+
+    const unsubLeave = multiplayerSession.onPlayerLeave((playerId) => {
+      if (isClient && playerId === 1) {
+        multiplayerSession.leaveMatch();
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace("/");
+        }
+        return;
+      }
+      engine.removePlayer(playerId);
+      setSnapshot(engine.getSnapshot());
+    });
+
+    if (isHost) {
+      engine.onCapture = (playerId, trail) => {
+        multiplayerSession.broadcastCapture(playerId, trail);
+      };
+      const unsubInput = multiplayerSession.onInput((playerId, angle) => {
+        engine.setTargetAngle(playerId, angle);
+      });
+      return () => {
+        engine.onCapture = undefined;
+        unsubInput();
+        unsubLeave();
+        if (multiplayerSession.role === "host") {
+          multiplayerSession.leaveMatch();
+        }
+      };
+    }
+
+    const unsubState = multiplayerSession.onState((payload) => {
+      const dirty = engine.applyRemoteState(
+        payload.timeRemainingSec,
+        payload.status,
+        payload.players.map((p) => ({
+          ...p,
+          trail: p.trail ? unpackTrail(p.trail) : undefined,
+        }))
+      );
+      if (dirty) {
+        setSnapshot(engine.getSnapshot());
+      }
+    });
+
+    const unsubCapture = multiplayerSession.onCapture((playerId, points) => {
+      engine.applyRemoteCapture(playerId, unpackTrail(points));
+      setSnapshot(engine.getSnapshot());
+    });
+
+    return () => {
+      unsubState();
+      unsubCapture();
+      unsubLeave();
+    };
+  }, [isHost, isMultiplayer, setSnapshot]);
+
+  const handleHostTick = useCallback(
+    (engine: GameEngine) => {
+      if (!isHost) {
+        return;
+      }
+      multiplayerSession.broadcastState(
+        engine.timeRemainingSec,
+        engine.status,
+        engine.players.map((p) => ({
+          id: p.id,
+          x: Math.round(p.position.x * 100) / 100,
+          y: Math.round(p.position.y * 100) / 100,
+          angle: Math.round(p.angle * 1000) / 1000,
+          isOutside: p.isOutside,
+          isAlive: p.isAlive,
+          ownedCount: p.ownedCount,
+          trail: p.isOutside ? packTrail(p.trail, 70) : undefined,
+        })),
+        engine.status === "gameover"
+      );
+    },
+    [isHost]
+  );
+
+  const handleAngleChange = useCallback(
+    (angleRad: number) => {
+      if (isClient) {
+        multiplayerSession.sendInput(angleRad);
+        return;
+      }
+      engineRef.current?.setTargetAngle(
+        isMultiplayer ? multiplayerSession.localPlayerId : 1,
+        angleRad
+      );
+    },
+    [isClient, isMultiplayer]
+  );
 
   const handleSnapshot = useCallback(
     (next: GameSnapshot) => {
@@ -62,18 +187,24 @@ export function GameScreen() {
   }, [setSnapshot]);
 
   const handleBackToLobby = useCallback(() => {
+    if (isHost) {
+      multiplayerSession.leaveMatch();
+    }
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace("/");
     }
-  }, []);
+  }, [isHost]);
 
   return (
     <View style={styles.container}>
       <GameCanvas
         engineRef={engineRef as React.MutableRefObject<GameEngine>}
         resetSignal={resetSignal}
+        selectedCharacterId={selectedCharacterId}
+        isRemoteClient={isClient}
+        onHostTick={isHost ? handleHostTick : undefined}
         onAngleChange={handleAngleChange}
         onSnapshot={handleSnapshot}
       />

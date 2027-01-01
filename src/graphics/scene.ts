@@ -21,6 +21,16 @@ export function createGameScene(
   const width = gl.drawingBufferWidth;
   const height = gl.drawingBufferHeight;
 
+  // expo-gl logs warnings for unsupported pixelStorei params (e.g.
+  // UNPACK_COLORSPACE_CONVERSION_WEBGL / UNPACK_FLIP_Y_WEBGL) on every
+  // texture upload. All our textures already set flipY = false.
+  const originalPixelStorei = gl.pixelStorei.bind(gl);
+  gl.pixelStorei = (pname: number, param: number | boolean) => {
+    if (pname === gl.UNPACK_ALIGNMENT || pname === gl.PACK_ALIGNMENT) {
+      originalPixelStorei(pname, param);
+    }
+  };
+
   // Provide a minimal canvas shim so Three.js does not call document.createElementNS in React Native
   const canvas = {
     width,

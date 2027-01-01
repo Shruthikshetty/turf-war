@@ -32,6 +32,43 @@ export interface PlayerCustomization {
   trailColor?: string;
 }
 
+export interface HumanPlayerSpec {
+  id: OwnerId;
+  name: string;
+  color: string;
+  trailColor?: string;
+  isBot?: boolean;
+}
+
+export interface RemotePlayerSnapshot {
+  id: OwnerId;
+  x: number;
+  y: number;
+  angle: number;
+  isOutside: boolean;
+  isAlive: boolean;
+  ownedCount: number;
+  trail?: Vec2[];
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/** Canonical rounded/sampled polygon so host and clients rasterize identical geometry. */
+function canonicalizeTrail(trail: Vec2[], maxPoints = 110): Vec2[] {
+  if (trail.length <= maxPoints) {
+    return trail.map((p) => ({ x: round2(p.x), y: round2(p.y) }));
+  }
+  const out: Vec2[] = [];
+  const step = (trail.length - 1) / (maxPoints - 1);
+  for (let i = 0; i < maxPoints; i += 1) {
+    const p = trail[Math.round(i * step)];
+    out.push({ x: round2(p.x), y: round2(p.y) });
+  }
+  return out;
+}
+
 function normalizeAngle(angle: number): number {
   let a = angle;
   while (a > Math.PI) a -= Math.PI * 2;
@@ -48,7 +85,7 @@ function angleToDirection(angle: number): Direction {
 }
 
 /**
- * Headless, continuous Paper.io-style game engine on a circular arena.
+ * Headless, continuous territory capture game engine on a circular arena.
  * Zero React dependencies — driven directly by requestAnimationFrame delta time.
  */
 export class GameEngine {
@@ -58,19 +95,32 @@ export class GameEngine {
   public status: GameStatus = "idle";
   public timeRemainingSec = 180;
   public gridDirty = true;
+  public localPlayerId: OwnerId = 1;
+  public onCapture?: (playerId: OwnerId, trail: Vec2[]) => void;
 
   private localCustomization: PlayerCustomization = {};
+  private humanRoster: HumanPlayerSpec[] | null = null;
   private lastMaskVersion = 0;
   private lastDisplayedSecond = -1;
   private botBrains = new Map<OwnerId, BotBrain>();
+  private wallHugTime = new Map<OwnerId, number>();
 
   constructor(
     config: Partial<GameConfig> = {},
-    localCustomization: PlayerCustomization = {}
+    localCustomization: PlayerCustomization = {},
+    options: {
+      humanPlayers?: HumanPlayerSpec[];
+      localPlayerId?: OwnerId;
+    } = {},
   ) {
     this.config = { ...DEFAULT_GAME_CONFIG, ...config };
-    this.mask = new TerritoryMask(this.config.maskSize, this.config.arenaRadius);
+    this.mask = new TerritoryMask(
+      this.config.maskSize,
+      this.config.arenaRadius,
+    );
     this.localCustomization = localCustomization;
+    this.humanRoster = options.humanPlayers ?? null;
+    this.localPlayerId = options.localPlayerId ?? 1;
     this.reset();
   }
 
@@ -120,6 +170,7 @@ export class GameEngine {
     this.mask.clear();
     this.players = [];
     this.botBrains.clear();
+    this.wallHugTime.clear();
     this.status = "playing";
     this.timeRemainingSec = this.config.matchDurationSec;
     this.lastDisplayedSecond = Math.ceil(this.timeRemainingSec);
@@ -127,9 +178,70 @@ export class GameEngine {
     const spawnPoints: Vec2[] = [
       { x: -6, y: 0 },
       { x: 6, y: 0 },
-      { x: -this.config.arenaRadius * 0.45, y: this.config.arenaRadius * 0.35 },
-      { x: this.config.arenaRadius * 0.45, y: this.config.arenaRadius * 0.35 },
+      { x: 0, y: -6 },
+      { x: 0, y: 6 },
     ];
+
+    if (this.humanRoster && this.humanRoster.length > 0) {
+      const usedColors = new Set<string>();
+      for (let i = 0; i < this.humanRoster.length; i += 1) {
+        const spec = this.humanRoster[i];
+        const fallback = PLAYER_PALETTES[i % PLAYER_PALETTES.length];
+        const spawn = spawnPoints[i % spawnPoints.length];
+        const ownedCount = this.mask.claimCircle(
+          spawn.x,
+          spawn.y,
+          spawnRadius,
+          spec.id,
+        );
+        const startAngle = Math.atan2(-spawn.y, -spawn.x);
+
+        let chosenColor = spec.color || fallback.color;
+        if (usedColors.has(chosenColor.toUpperCase())) {
+          const nextPalette =
+            PLAYER_PALETTES.find(
+              (pal) => !usedColors.has(pal.color.toUpperCase()),
+            ) ?? fallback;
+          chosenColor = nextPalette.color;
+        }
+        usedColors.add(chosenColor.toUpperCase());
+
+        this.players.push({
+          id: spec.id,
+          name: spec.name || fallback.name,
+          color: chosenColor,
+          trailColor:
+            spec.trailColor &&
+            spec.trailColor.toUpperCase() === chosenColor.toUpperCase()
+              ? spec.trailColor
+              : chosenColor,
+          isBot: Boolean(spec.isBot),
+          isAlive: true,
+          position: { x: spawn.x, y: spawn.y },
+          angle: startAngle,
+          targetAngle: startAngle,
+          isOutside: false,
+          trail: [],
+          ownedCount,
+          direction: angleToDirection(startAngle),
+          nextDirection: angleToDirection(startAngle),
+        });
+
+        if (spec.isBot) {
+          this.botBrains.set(spec.id, {
+            phase: "expand",
+            timer: 1.4,
+            curveDir: 1,
+            homeAnchor: { x: spawn.x, y: spawn.y },
+            outAngle: normalizeAngle(startAngle + 0.35),
+          });
+        }
+      }
+
+      this.lastMaskVersion = this.mask.version;
+      this.gridDirty = true;
+      return;
+    }
 
     const totalPlayers = Math.min(1 + botCount, PLAYER_PALETTES.length);
     for (let i = 0; i < totalPlayers; i += 1) {
@@ -139,7 +251,7 @@ export class GameEngine {
         spawn.x,
         spawn.y,
         spawnRadius,
-        palette.id
+        palette.id,
       );
 
       const isLocal = i === 0;
@@ -192,7 +304,69 @@ export class GameEngine {
   }
 
   public getLocalPlayer(): PlayerState | undefined {
-    return this.players.find((p) => !p.isBot);
+    return (
+      this.players.find((p) => p.id === this.localPlayerId) ??
+      this.players.find((p) => !p.isBot)
+    );
+  }
+
+  /**
+   * Applies an authoritative capture polygon received from the multiplayer host.
+   */
+  public applyRemoteCapture(playerId: OwnerId, points: Vec2[]): boolean {
+    if (points.length === 0) {
+      return false;
+    }
+    this.mask.captureLoop(playerId, points);
+    this.refreshOwnedCounts();
+    this.lastMaskVersion = this.mask.version;
+    this.gridDirty = true;
+    return true;
+  }
+
+  /**
+   * Applies a compact authoritative state snapshot on multiplayer clients.
+   */
+  public applyRemoteState(
+    timeRemainingSec: number,
+    status: GameStatus,
+    remotePlayers: RemotePlayerSnapshot[],
+  ): boolean {
+    const prevSecond = Math.ceil(this.timeRemainingSec);
+    const nextSecond = Math.ceil(timeRemainingSec);
+    let dirty = prevSecond !== nextSecond || status !== this.status;
+
+    this.timeRemainingSec = timeRemainingSec;
+    this.status = status;
+
+    for (let i = 0; i < remotePlayers.length; i += 1) {
+      const rp = remotePlayers[i];
+      const player = this.players.find((p) => p.id === rp.id);
+      if (!player) {
+        continue;
+      }
+      if (
+        player.ownedCount !== rp.ownedCount ||
+        player.isAlive !== rp.isAlive
+      ) {
+        dirty = true;
+      }
+      player.position.x = rp.x;
+      player.position.y = rp.y;
+      player.angle = rp.angle;
+      player.targetAngle = rp.angle;
+      player.direction = angleToDirection(rp.angle);
+      player.isOutside = rp.isOutside;
+      player.isAlive = rp.isAlive;
+      player.ownedCount = rp.ownedCount;
+      if (rp.isOutside && rp.trail) {
+        player.trail = rp.trail;
+      } else if (!rp.isOutside) {
+        player.trail = [];
+      }
+    }
+
+    return dirty;
   }
 
   /**
@@ -258,19 +432,58 @@ export class GameEngine {
         player.angle = player.targetAngle;
       } else {
         player.angle = normalizeAngle(
-          player.angle + Math.sign(angleDiff) * maxTurn
+          player.angle + Math.sign(angleDiff) * maxTurn,
         );
       }
       player.direction = angleToDirection(player.angle);
 
-      // 2. Move continuously forward
+      // 2. Detect rim hugging & apply 2-stage rim speed boost (5s -> 1.2x, 10s -> 1.5x)
       const prevPos: Vec2 = { x: player.position.x, y: player.position.y };
-      let nextX = prevPos.x + Math.cos(player.angle) * moveSpeed * dt;
-      let nextY = prevPos.y + Math.sin(player.angle) * moveSpeed * dt;
+      const prevDist = Math.hypot(prevPos.x, prevPos.y);
+      const nx = prevDist > 0.001 ? prevPos.x / prevDist : 0;
+      const ny = prevDist > 0.001 ? prevPos.y / prevDist : 0;
+      const targetOutward =
+        nx * Math.cos(player.targetAngle) + ny * Math.sin(player.targetAngle);
+      const headingOutward =
+        nx * Math.cos(player.angle) + ny * Math.sin(player.angle);
+      const steeringInward = targetOutward < -0.12 || headingOutward < -0.2;
 
-      // 3. Smoothly clamp/slide along the circular arena boundary
-      const dist = Math.hypot(nextX, nextY);
-      if (dist > maxRadius) {
+      const rimThreshold = arenaRadius - 0.95;
+      const snapRadius = arenaRadius - 0.22;
+      let hugTime = this.wallHugTime.get(player.id) ?? 0;
+
+      if (steeringInward || prevDist < rimThreshold) {
+        hugTime = 0;
+      } else {
+        hugTime += dt;
+      }
+
+      const speedMultiplier = hugTime >= 10 ? 1.5 : hugTime >= 5 ? 1.2 : 1.0;
+
+      // Move continuously forward
+      let nextX =
+        prevPos.x + Math.cos(player.angle) * moveSpeed * speedMultiplier * dt;
+      let nextY =
+        prevPos.y + Math.sin(player.angle) * moveSpeed * speedMultiplier * dt;
+
+      // 3. Instant rim stick while hugging the edge, instant release when steering inward
+      let dist = Math.hypot(nextX, nextY);
+      const nearRim = dist >= rimThreshold;
+      if (nearRim && !steeringInward) {
+        if (hugTime === 0) {
+          hugTime = dt;
+        }
+        const snapScale = snapRadius / Math.max(dist, 0.001);
+        nextX *= snapScale;
+        nextY *= snapScale;
+        dist = snapRadius;
+      } else if (steeringInward || !nearRim) {
+        hugTime = 0;
+      }
+
+      this.wallHugTime.set(player.id, hugTime);
+
+      if (dist > maxRadius && (steeringInward || !nearRim)) {
         const scale = maxRadius / dist;
         nextX *= scale;
         nextY *= scale;
@@ -285,9 +498,14 @@ export class GameEngine {
 
       if (insideOwn) {
         if (player.isOutside && player.trail.length > 0) {
-          // Close the loop at the exact re-entry point and capture enclosed area!
-          player.trail.push({ x: nextX, y: nextY });
-          this.mask.captureLoop(player.id, player.trail);
+          // Close the loop at the exact re-entry point and rasterize canonical geometry
+          // so the host and every multiplayer client produce identical masks.
+          const closedTrail = canonicalizeTrail(
+            [...player.trail, { x: nextX, y: nextY }],
+            110,
+          );
+          this.mask.captureLoop(player.id, closedTrail);
+          this.onCapture?.(player.id, closedTrail);
           player.trail = [];
           player.isOutside = false;
           this.gridDirty = true;
@@ -316,6 +534,16 @@ export class GameEngine {
       this.lastMaskVersion = this.mask.version;
       this.gridDirty = true;
       snapshotDirty = true;
+
+      // Second end condition: instant win when any color reaches 100% of the arena
+      if (this.mask.totalArenaCells > 0) {
+        for (let i = 0; i < this.players.length; i += 1) {
+          if (this.players[i].ownedCount >= this.mask.totalArenaCells) {
+            this.status = "gameover";
+            break;
+          }
+        }
+      }
     }
 
     return snapshotDirty;
@@ -351,7 +579,7 @@ export class GameEngine {
   private updateBotSteering(
     bot: PlayerState,
     dt: number,
-    maxRadius: number
+    maxRadius: number,
   ): void {
     const brain = this.botBrains.get(bot.id);
     if (!brain) {
@@ -395,7 +623,7 @@ export class GameEngine {
       // Revalidate return anchor in case the local player captured it
       const anchorOwner = this.mask.getOwnerAt(
         brain.homeAnchor.x,
-        brain.homeAnchor.y
+        brain.homeAnchor.y,
       );
       if (anchorOwner !== bot.id || brain.timer <= 0) {
         const nearest = this.findNearestOwnedPoint(bot.id, bot.position);
@@ -413,7 +641,7 @@ export class GameEngine {
       // Steer smoothly back into the red home territory to close & claim the loop!
       const backAngle = Math.atan2(
         brain.homeAnchor.y - bot.position.y,
-        brain.homeAnchor.x - bot.position.x
+        brain.homeAnchor.x - bot.position.x,
       );
       bot.targetAngle = backAngle;
     }
@@ -449,6 +677,26 @@ export class GameEngine {
     return found ? { x: bestX, y: bestY } : null;
   }
 
+  /**
+   * Removes a departed multiplayer participant from the active match by
+   * clearing their trail and territory without ending the match for others.
+   */
+  public removePlayer(playerId: OwnerId): void {
+    const player = this.players.find((p) => p.id === playerId);
+    if (!player || !player.isAlive) {
+      return;
+    }
+    player.isAlive = false;
+    player.isOutside = false;
+    player.trail = [];
+    player.ownedCount = 0;
+    this.botBrains.delete(player.id);
+    this.wallHugTime.delete(player.id);
+    this.mask.clearOwner(player.id);
+    this.lastMaskVersion = this.mask.version;
+    this.gridDirty = true;
+  }
+
   private eliminatePlayer(player: PlayerState): void {
     player.isAlive = false;
     player.isOutside = false;
@@ -465,7 +713,7 @@ export class GameEngine {
   public getSnapshot(): GameSnapshot {
     const totalCells = Math.max(1, this.mask.totalArenaCells);
     const sorted = [...this.players].sort(
-      (a, b) => b.ownedCount - a.ownedCount
+      (a, b) => b.ownedCount - a.ownedCount,
     );
 
     const leaderboard: LeaderboardEntry[] = sorted.map((player, index) => ({
@@ -475,7 +723,7 @@ export class GameEngine {
       ownedCount: player.ownedCount,
       percentage: Number(((player.ownedCount / totalCells) * 100).toFixed(1)),
       rank: index + 1,
-      isLocalPlayer: !player.isBot,
+      isLocalPlayer: player.id === this.localPlayerId,
       isAlive: player.isAlive,
     }));
 
